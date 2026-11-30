@@ -28,6 +28,7 @@ from pyod.utils.utility import get_intersection
 from pyod.utils.utility import invert_order
 from pyod.utils.utility import check_detector
 from pyod.utils.utility import score_to_label
+from pyod.utils.utility import get_optimal_n_bins
 
 
 class TestParameters(unittest.TestCase):
@@ -376,6 +377,54 @@ class TestCheckDetector(unittest.TestCase):
     def test_check_detector_negative(self):
         with assert_raises(AttributeError):
             check_detector(self.detector_negative)
+
+
+class TestGetOptimalNBins(unittest.TestCase):
+    def setUp(self):
+        self.rng = check_random_state(42)
+        self.n_train = 1000
+
+    def _br_criterion(self, X, b):
+        # reference implementation of the Birge Rozenholc (2006) criterion:
+        # sum over NON-EMPTY bins of n_k*log(b*n_k/n), minus the penalty
+        # ONCE per candidate histogram
+        histogram, _ = np.histogram(X, bins=b)
+        nonzero = histogram[histogram > 0]
+        return np.sum(nonzero * np.log(b * nonzero / X.shape[0])) - (
+                b - 1 + np.power(np.log(b), 2.5))
+
+    def _br_argmax(self, X, upper_bound):
+        criteria = [self._br_criterion(X, b) for b in range(1, upper_bound)]
+        return int(np.argmax(criteria)) + 1
+
+    def test_matches_birge_rozenholc_reference(self):
+        X = self.rng.normal(size=self.n_train)
+        assert_equal(get_optimal_n_bins(X), self._br_argmax(X, upper_bound=32))
+
+    def test_multimodal_data(self):
+        # two well separated modes need a large number of narrow bins
+        X = np.concatenate([self.rng.normal(-2, 0.5, 500),
+                            self.rng.normal(2, 0.5, 500)])
+        assert_equal(get_optimal_n_bins(X), self._br_argmax(X, upper_bound=32))
+        assert get_optimal_n_bins(X) > 15
+
+    def test_uniform_data(self):
+        # flat density: the criterion is dominated by the penalty
+        X = self.rng.uniform(size=self.n_train)
+        assert_equal(get_optimal_n_bins(X), self._br_argmax(X, upper_bound=32))
+        assert_equal(get_optimal_n_bins(X), 1)
+
+    def test_small_samples(self):
+        assert_equal(get_optimal_n_bins(np.arange(1)), 1)
+        assert_equal(get_optimal_n_bins(np.arange(3)), 1)
+
+    def test_upper_bound_respected(self):
+        X = self.rng.normal(size=self.n_train)
+        assert get_optimal_n_bins(X, upper_bound=10) <= 10
+
+    def test_empty_input_raises(self):
+        with assert_raises(ValueError):
+            get_optimal_n_bins(np.array([]))
 
 
 if __name__ == '__main__':
