@@ -10,12 +10,15 @@ from sklearn.utils import check_array, check_random_state
 from sklearn.utils.validation import check_is_fitted
 
 from .base import BaseDetector
-from ..utils.utility import _get_sklearn_version
 
-sklearn_version = _get_sklearn_version()
-if sklearn_version[:3] >= '1.3':
+# ``DistanceMetric`` moved from ``sklearn.neighbors`` to
+# ``sklearn.metrics``.  Avoid comparing version strings here: a lexical
+# comparison treats ``1.10`` as older than ``1.3`` and selects the removed
+# import path.  Importing from the current location first also keeps support
+# for older scikit-learn releases through the fallback.
+try:
     from sklearn.metrics import DistanceMetric
-else:
+except ImportError:  # pragma: no cover - exercised with old scikit-learn
     from sklearn.neighbors import DistanceMetric
 
 
