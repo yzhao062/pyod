@@ -144,6 +144,20 @@ class TestHBOS(unittest.TestCase):
     def test_model_clone(self):
         clone_clf = clone(self.clf)
 
+    def test_histogram_edges_use_numpy_bin_convention(self):
+        X = np.array([[0.], [0.], [0.], [0.], [0.], [0.],
+                      [1.], [2.5], [3.]])
+        clf = HBOS(n_bins=3, alpha=0.1, contamination=0.2).fit(X)
+
+        # np.histogram uses left-closed bins except for the final bin.
+        # Values exactly on an interior edge must receive the bin to their
+        # right, including values scored through decision_function.
+        expected = np.array([0.38332864] * 6 +
+                            [2.24392558, 1.63387210, 1.63387210])
+        assert_allclose(clf.decision_scores_, expected, rtol=1e-6)
+        assert_allclose(clf.decision_function(X), expected, rtol=1e-6)
+        assert_equal(clf.labels_, np.array([0] * 6 + [1, 0, 0]))
+
     def tearDown(self):
         pass
 
