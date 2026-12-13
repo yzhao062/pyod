@@ -200,7 +200,8 @@ class VAE(BaseDeepLearningDetector):
         The loss function used to train the model.
 
     history_ : dict
-        Training history containing 'loss' (list of loss values per epoch).
+        Training history containing mean loss values for each epoch.
+        Multiple loss components are stored as lists.
 
     decision_scores_ : numpy array of shape (n_samples,)
         The outlier scores of the training data.
@@ -277,9 +278,9 @@ class VAE(BaseDeepLearningDetector):
         x = x.to(self.device)
         self.optimizer.zero_grad()
         x_recon, z_mu, z_logvar = self.model(x)
-        loss = self.criterion_(x, x_recon, z_mu, z_logvar,
-                              beta=self.beta, capacity=self.capacity,
-                              logvar_clip=self.logvar_clip_)
+        loss = self.criterion(x, x_recon, z_mu, z_logvar,
+                             beta=self.beta, capacity=self.capacity,
+                             logvar_clip=self.logvar_clip_)
         loss.backward()
         self.optimizer.step()
         return loss.item()

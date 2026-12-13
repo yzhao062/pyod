@@ -71,6 +71,7 @@ except (ImportError, OSError) as _torch_exc:
         "test_mo_gaal.py",
         "test_anogan.py",
         "test_alad.py",
+        "test_gan_history.py",
         "test_ae1svm.py",
         "test_devnet.py",
         "test_dif.py",

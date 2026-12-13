@@ -103,7 +103,10 @@ class BaseDeepLearningDetector(BaseDetector):
     Attributes
     ----------
     history_ : dict
-        Training history containing 'loss' (list of loss values per epoch).
+        Training history containing 'loss', with one entry per epoch.
+        Scalar losses are stored as floats, and multiple loss components
+        are stored as lists of their mean values across batches.
+        The history is reset on every call to fit.
     """
 
     def __init__(self,
@@ -131,11 +134,6 @@ class BaseDeepLearningDetector(BaseDetector):
         self.optimizer_params = optimizer_params
         self.criterion_params = criterion_params
 
-        # Store the original parameters for get_params()/clone() compatibility
-        self.loss_func = loss_func
-        self.criterion = criterion
-        self.criterion_name = criterion_name
-
         self.X_mean = None
         self.X_std = None
         self.data_num = None
@@ -146,20 +144,20 @@ class BaseDeepLearningDetector(BaseDetector):
                 raise ValueError(f"contamination must be in (0., 0.5], "
                                  f"got {contamination}")
 
-        # set loss function or criterion (resolve to callable)
+        # set loss function or criterion
         if isfunction(loss_func):
-            self.criterion_ = loss_func
+            self.criterion = loss_func
         elif loss_func is not None:
             raise ValueError('Invalid loss function.')
         else:
             if isinstance(criterion, torch.nn.Module):
-                self.criterion_ = criterion
+                self.criterion = criterion
             elif criterion is not None:
                 raise ValueError('Invalid criterion class.')
             else:
                 if isinstance(criterion_name, str):
-                    self.criterion_ = get_criterion_by_name(name=criterion_name,
-                                                           **self.criterion_params)
+                    self.criterion = get_criterion_by_name(
+                        name=criterion_name, **self.criterion_params)
                 else:
                     raise ValueError('Invalid criterion name.')
 
@@ -256,13 +254,16 @@ class BaseDeepLearningDetector(BaseDetector):
             for batch_data in train_loader:
                 loss = self.training_forward(batch_data)
                 overall_loss.append(loss)
-            # loss could be a tuple or a single value
-            if isinstance(loss, (tuple, list)):
-                overall_loss = float(np.mean([l for l in overall_loss]))
-            else:
-                overall_loss = float(np.mean(overall_loss))
+            # Record the mean loss of each epoch.
+            # Preserve individual components for multi-loss detectors.
+            epoch_loss = np.mean(overall_loss, axis=0)
+            self.history_['loss'].append(epoch_loss.tolist())
 
-            self.history_['loss'].append(overall_loss)
+            # Preserve existing verbose logging behavior.
+            if isinstance(loss, (tuple, list)):
+                overall_loss = np.mean([l for l in overall_loss])
+            else:
+                overall_loss = np.mean(overall_loss)
 
             # loss could be a tuple or a single value
             if self.verbose == 2:

@@ -191,7 +191,9 @@ class AnoGAN(BaseDetector):
         ``threshold_`` on ``decision_scores_``.
 
     history_ : dict
-        Training history containing GAN loss histories ('generator_loss', 'discriminator_loss').
+        Training history containing 'generator_loss' and
+        'discriminator_loss', with one value per training mini-batch.
+        Reset on every call to fit.
     """
 
     def __init__(self, activation_hidden='tanh', dropout_rate=0.2,

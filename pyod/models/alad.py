@@ -139,7 +139,10 @@ class ALAD(BaseDetector):
         ``threshold_`` on ``decision_scores_``.
 
     history_ : dict
-        Training history containing GAN loss histories ('discriminator_loss', 'generator_loss').
+        Training history containing 'discriminator_loss' and
+        'generator_loss', with one value per training epoch.
+        Each epoch uses one sampled mini-batch.
+        Reset on every call to fit and extended by train_more.
     """
 
     def __init__(self, activation_hidden_gen='tanh',
