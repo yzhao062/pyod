@@ -439,6 +439,12 @@ class AnomalyTransformer(BaseDetector):
 
     Attributes
     ----------
+    history_ : dict
+        Training history containing 'loss', with one value per training
+        epoch. Each value is the mean over mini-batches of the minimize
+        phase loss. The maximize phase loss is not recorded. Reset on
+        every call to fit.
+
     decision_scores_ : numpy array of shape (n_timestamps,)
         Outlier scores of the training data. Higher is more abnormal.
 
@@ -521,6 +527,7 @@ class AnomalyTransformer(BaseDetector):
         self._set_n_classes(y)
 
         device = self._resolve_device()
+        self.history_ = {'loss': []}
 
         # Create overlapping windows: (n_windows, window_size, n_channels)
         windows = _create_windows_3d(X, self.window_size, self.step)
@@ -584,6 +591,7 @@ class AnomalyTransformer(BaseDetector):
         optimizer = torch.optim.Adam(model.parameters(), lr=self.lr)
 
         for epoch in range(self.epochs):
+            epoch_loss = []
             for (batch,) in loader:
                 batch = batch.to(device)
 
@@ -599,6 +607,7 @@ class AnomalyTransformer(BaseDetector):
                 loss_min = recon_loss - self.lambda_ * ass_dis_min.mean()
                 loss_min.backward()
                 optimizer.step()
+                epoch_loss.append(loss_min.item())
 
                 # ---- Maximize phase ----
                 # Maximize AssDis only. Detach series (stop gradient on S).
@@ -610,6 +619,7 @@ class AnomalyTransformer(BaseDetector):
                 loss_max = -ass_dis_max.mean()
                 loss_max.backward()
                 optimizer.step()
+            self.history_['loss'].append(float(np.mean(epoch_loss)))
 
     def decision_function(self, X):
         """Predict raw anomaly scores for time series X.

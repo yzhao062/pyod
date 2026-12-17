@@ -5,6 +5,7 @@ import os
 import sys
 import unittest
 
+import numpy as np
 # noinspection PyProtectedMember
 from numpy.testing import assert_equal
 
@@ -45,6 +46,17 @@ class TestAnoGAN(unittest.TestCase):
                 self.clf._mu is not None)
         assert (hasattr(self.clf, '_sigma') and
                 self.clf._sigma is not None)
+        assert (hasattr(self.clf, 'history_') and
+                self.clf.history_ is not None)
+
+    def test_history(self):
+        # one value per mini-batch: epochs * ceil(n_train / batch_size)
+        n_batches = int(np.ceil(self.n_train / self.clf.batch_size))
+        for key in ('generator_loss', 'discriminator_loss'):
+            self.assertIn(key, self.clf.history_)
+            self.assertEqual(len(self.clf.history_[key]),
+                             self.clf.epochs * n_batches)
+            self.assertTrue(np.isfinite(self.clf.history_[key]).all())
 
     def test_train_scores(self):
         assert_equal(len(self.clf.decision_scores_), self.X_train.shape[0])
