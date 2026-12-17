@@ -143,7 +143,6 @@ class SO_GAAL(BaseDetector):
         stop = 0
         epochs = self.stop_epochs * 3
         self.train_history = defaultdict(list)
-        self.history_ = self.train_history
 
         self.discriminator = Discriminator(latent_size, data_size)
         self.generator = Generator(latent_size)
@@ -209,6 +208,9 @@ class SO_GAAL(BaseDetector):
 
             if epoch + 1 > self.stop_epochs:
                 stop = 1
+
+        # A plain dict, so a missing key raises KeyError
+        self.history_ = dict(self.train_history)
 
         self.decision_scores_ = self.discriminator(
             torch.tensor(X, dtype=torch.float32)).detach().numpy().ravel()

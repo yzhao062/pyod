@@ -119,7 +119,6 @@ class MO_GAAL(BaseDetector):
         X = check_array(X)
         self._set_n_classes(y)
         self.train_history = defaultdict(list)
-        self.history_ = self.train_history
         names = locals()
         epochs = self.stop_epochs * 3
         latent_size = X.shape[1]
@@ -260,6 +259,9 @@ class MO_GAAL(BaseDetector):
 
                 if epoch + 1 > self.stop_epochs:
                     stop = 1
+
+        # A plain dict, so a missing key raises KeyError
+        self.history_ = dict(self.train_history)
 
         # Detection result
         decision_scores = self.discriminator(

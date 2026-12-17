@@ -26,6 +26,10 @@ def test_gan_history_refit(factory, expected_length):
     clf.fit(X)
 
     first_history = clf.history_
+    # A plain dict: a missing key raises instead of being inserted.
+    assert type(first_history) is dict
+    with pytest.raises(KeyError):
+        first_history["loss"]
     original_values = {
         key: list(values)
         for key, values in first_history.items()
