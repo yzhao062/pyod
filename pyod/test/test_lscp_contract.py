@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 
 
+import copy
 import os
 import sys
 import unittest
@@ -19,6 +20,10 @@ from pyod.models.knn import KNN
 
 def _two_lof_detectors():
     return [LOF(), LOF()]
+
+
+def _six_lof_detectors():
+    return [LOF(n_neighbors=k) for k in (5, 10, 15, 20, 25, 30)]
 
 
 class TestLSCPParameterContract(unittest.TestCase):
@@ -81,8 +86,8 @@ class TestLSCPParameterContract(unittest.TestCase):
         assert len(reduction) == 1
 
     def test_warning_fires_once_per_fit_not_per_instance(self):
-        # The clamp warning used to fire inside _get_competent_detectors,
-        # which runs once per test instance: 6 test rows -> 6 warnings.
+        # The n_bins clamp warning fires once in fit and does not repeat
+        # during decision_function.
         clf = LSCP(detector_list=_two_lof_detectors(), n_bins=10)
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")
@@ -100,24 +105,122 @@ class TestLSCPParameterContract(unittest.TestCase):
     def test_clone_after_fit_round_trips_scores(self):
         # A cloned estimator must reproduce the original's scores from the
         # same seed; before #754 the clone inherited the advanced generator.
-        base = LSCP(detector_list=[LOF(), KNN()],
+        X = np.random.RandomState(1).randn(300, 8)
+        base = LSCP(detector_list=_six_lof_detectors(),
                     n_bins=10, random_state=0)
-        first = base.fit(self.X).decision_scores_.copy()
-        refit = base.fit(self.X).decision_scores_
-        assert_allclose(first, refit)
-
-        cloned = clone(base)
-        cloned_scores = cloned.fit(self.X).decision_scores_
-        assert_allclose(first, cloned_scores)
+        first = base.fit(X).decision_scores_.copy()
+        assert_allclose(base.fit(X).decision_scores_, first)
+        assert_allclose(clone(base).fit(X).decision_scores_, first)
 
     def test_none_random_state_keeps_advancing_behavior(self):
-        # RandomState instances and None keep their advancing-generator
-        # behavior, matching the #753 contract for Sampling/KPCA.
-        gen = np.random.RandomState(7)
-        clf = LSCP(detector_list=_two_lof_detectors(), random_state=gen)
-        clf.fit(self.X)
-        assert clf.random_state is gen
-        assert clf.random_state_ is gen
+        # random_state=None stays None after fit and draws from the global
+        # numpy RNG on each fit.
+        clf = LSCP(detector_list=_six_lof_detectors(), random_state=None)
+        np.random.seed(0)
+        first = clf.fit(self.X).decision_scores_.copy()
+        assert clf.random_state is None
+        second = clf.fit(self.X).decision_scores_.copy()
+        assert not np.allclose(first, second)
+        np.random.seed(0)
+        again = clf.fit(self.X).decision_scores_.copy()
+        assert_allclose(first, again)
+
+    def test_local_max_features_not_mutated_on_clamp(self):
+        # #789: local_max_features > 1.0 must stay as given in get_params()
+        # and clone(), and warn at most once per fit.
+        clf = LSCP(detector_list=_two_lof_detectors(),
+                   local_max_features=1.5, random_state=0)
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            clf.fit(self.X)
+        clamp_warns = [w for w in caught
+                       if "Local max features greater than 1.0" in str(w.message)]
+        assert len(clamp_warns) == 1
+        assert clf.get_params(deep=False)["local_max_features"] == 1.5
+        assert clone(clf).get_params(deep=False)["local_max_features"] == 1.5
+
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            clf.decision_function(self.X)
+        clamp_warns = [w for w in caught
+                       if "Local max features greater than 1.0" in str(w.message)]
+        assert len(clamp_warns) == 0
+
+    def test_refit_after_1d_preserves_local_min_features(self):
+        # #804: fitting on 1-feature data used to mutate local_min_features to
+        # 1.0, breaking subsequent multi-feature refits on the same instance.
+        rng = np.random.RandomState(0)
+        X_1d = rng.randn(80, 1)
+        X_6d = rng.randn(80, 6)
+
+        clf = LSCP(detector_list=_six_lof_detectors(),
+                   n_bins=6, random_state=0)
+        with warnings.catch_warnings(record=True) as caught_1d:
+            warnings.simplefilter("always")
+            clf.fit(X_1d)
+        equals_1d = [w for w in caught_1d
+                     if "Local min features equals" in str(w.message)]
+        assert len(equals_1d) == 1
+
+        with warnings.catch_warnings(record=True) as caught_6d:
+            warnings.simplefilter("always")
+            clf.fit(X_6d)
+        equals_6d = [w for w in caught_6d
+                     if "Local min features equals" in str(w.message)]
+        assert len(equals_6d) == 0
+        assert clf.local_min_features == 0.5
+
+        fresh = LSCP(detector_list=_six_lof_detectors(),
+                     n_bins=6, random_state=0).fit(X_6d)
+        assert_allclose(clf.decision_scores_, fresh.decision_scores_)
+
+    def test_small_n_train_clamps_local_region_size_locally(self):
+        # #132: fewer training samples than local_region_size must clamp
+        # locally with a warning instead of raising in KDTree.query.
+        X_small = np.random.RandomState(0).randn(25, 8)
+        clf = LSCP(detector_list=[KNN(n_neighbors=2), KNN(n_neighbors=4)],
+                   random_state=0)
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            clf.fit(X_small)
+        clamp_warns = [w for w in caught
+                       if "Local region size of 30 is larger" in str(w.message)]
+        assert len(clamp_warns) == 1
+        assert clf.local_region_size == 30
+        assert clf.get_params(deep=False)["local_region_size"] == 30
+        assert np.isfinite(clf.decision_scores_).all()
+
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            scores = clf.decision_function(X_small)
+        clamp_warns = [w for w in caught
+                       if "Local region size of 30 is larger" in str(w.message)]
+        assert len(clamp_warns) == 0
+        assert scores.shape == (25,)
+        assert np.isfinite(scores).all()
+
+    def test_legacy_v369_attribute_layout_fallback(self):
+        # Models pickled on <= v3.6.9 lack random_state_ and n_bins_, and
+        # store resolved values on random_state and n_bins instead.
+        # Data and detectors are those of the clone test: the scores depend
+        # on the generator state, so a wrong fallback changes them.
+        X = np.random.RandomState(1).randn(300, 8)
+        clf = LSCP(detector_list=_six_lof_detectors(),
+                   n_bins=10, random_state=0)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            clf.fit(X)
+        # the twin keeps the new layout and the same generator state
+        twin = copy.deepcopy(clf)
+        clf.random_state = clf.random_state_
+        clf.n_bins = clf.n_bins_
+        del clf.random_state_
+        del clf.n_bins_
+
+        scores = clf.decision_function(X)
+        assert scores.shape == (X.shape[0],)
+        assert np.isfinite(scores).all()
+        assert_allclose(scores, twin.decision_function(X))
 
 
 class TestLSCPBehaviorUnchanged(unittest.TestCase):
@@ -129,14 +232,18 @@ class TestLSCPBehaviorUnchanged(unittest.TestCase):
 
     def test_scores_unchanged_when_no_clamp(self):
         # n_bins <= n_clf: the fitted attribute equals the parameter, so
-        # scores must be identical to a direct histogram of n_bins bins.
-        clf = LSCP(detector_list=_two_lof_detectors(), n_bins=2)
+        # scores match fixed reference values.
+        dets = [LOF(n_neighbors=k) for k in (5, 10, 15, 20)]
+        clf = LSCP(detector_list=dets, n_bins=4, random_state=0)
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
             clf.fit(self.X)
-        assert clf.n_bins_ == 2
-        assert clf.decision_scores_ is not None
-        assert len(clf.decision_scores_) == self.X.shape[0]
+        assert clf.n_bins_ == 4
+        idx = [0, 1, 2, 60, 63, 65]
+        expected = [-0.320606, 0.48373, -0.297334, 2.728658, 2.731513,
+                    2.74689]
+        assert_allclose(clf.decision_scores_[idx], expected,
+                        rtol=1e-5, atol=1e-6)
 
     def test_no_clamp_means_no_warning(self):
         # n_bins <= n_clf takes the else branch: fitted attribute equals the

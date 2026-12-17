@@ -190,6 +190,11 @@ class LSCP(BaseDetector):
             train_scores[:, k] = detector.decision_scores_
         self.train_scores_ = train_scores
 
+        # validate and warn once per fit for local region bounds/clamping
+        self._resolve_local_region_params(
+            self.X_train_norm_.shape[0], self.X_train_norm_.shape[1],
+            warn=True)
+
         # set decision scores and threshold
         self.decision_scores_ = self._get_decision_scores(X)
         self._process_decision_scores()
@@ -297,6 +302,38 @@ class LSCP(BaseDetector):
 
         return pred_scores_ens
 
+    def _resolve_local_region_params(self, n_train, n_features, warn=False):
+        """Resolve effective local region parameters without mutating self."""
+        local_max_features = self.local_max_features
+        local_min_features = self.local_min_features
+
+        if local_max_features > 1.0:
+            if warn:
+                warnings.warn(
+                    "Local max features greater than 1.0, reducing to 1.0")
+            local_max_features = 1.0
+
+        if n_features * local_min_features < 1:
+            if warn:
+                warnings.warn(
+                    "Local min features smaller than 1, increasing to 1.0")
+            local_min_features = 1.0
+
+        if warn and local_max_features == local_min_features:
+            warnings.warn("Local min features equals local max features; "
+                          "use all features instead.")
+
+        local_region_size = self.local_region_size
+        if local_region_size > n_train:
+            if warn:
+                warnings.warn(
+                    "Local region size of {} is larger than the number of "
+                    "training samples; reducing to {}.".format(
+                        local_region_size, n_train))
+            local_region_size = n_train
+
+        return local_max_features, local_min_features, local_region_size
+
     def _get_local_region(self, X_test_norm):
         """ Get local region for each test instance
 
@@ -314,42 +351,35 @@ class LSCP(BaseDetector):
         # Initialize the local region list
         local_region_list = [[]] * X_test_norm.shape[0]
 
-        if self.local_max_features > 1.0:
-            warnings.warn(
-                "Local max features greater than 1.0, reducing to 1.0")
-            self.local_max_features = 1.0
-
-        if self.X_train_norm_.shape[1] * self.local_min_features < 1:
-            warnings.warn(
-                "Local min features smaller than 1, increasing to 1.0")
-            self.local_min_features = 1.0
+        n_train, n_features = self.X_train_norm_.shape
+        local_max_features, local_min_features, local_region_size = (
+            self._resolve_local_region_params(n_train, n_features, warn=False))
+        use_all_features = (local_max_features == local_min_features)
+        # fallback to pre-v3.6.10 attribute when loading an older pickle
+        random_state = getattr(self, 'random_state_', self.random_state)
 
         # perform multiple iterations
         for _ in range(self.local_region_iterations):
 
             # if min and max are the same, then use all features
-            if self.local_max_features == self.local_min_features:
-                features = range(0, self.X_train_norm_.shape[1])
-                warnings.warn("Local min features equals local max features; "
-                              "use all features instead.")
+            if use_all_features:
+                features = range(0, n_features)
 
             else:
                 # randomly generate feature subspaces
                 features = generate_bagging_indices(
-                    self.random_state_,
+                    random_state,
                     bootstrap_features=False,
-                    n_features=self.X_train_norm_.shape[1],
-                    min_features=int(
-                        self.X_train_norm_.shape[1] * self.local_min_features),
-                    max_features=int(
-                        self.X_train_norm_.shape[1] * self.local_max_features))
+                    n_features=n_features,
+                    min_features=int(n_features * local_min_features),
+                    max_features=int(n_features * local_max_features))
 
             # build KDTree out of training subspace
             tree = KDTree(self.X_train_norm_[:, features])
 
             # Find neighbors of each test instance
             _, ind_arr = tree.query(X_test_norm[:, features],
-                                    k=self.local_region_size)
+                                    k=local_region_size)
 
             # add neighbors to local region list
             for j in range(X_test_norm.shape[0]):
@@ -397,7 +427,9 @@ class LSCP(BaseDetector):
         if np.isnan(scores).any():
             scores = np.nan_to_num(scores)
 
-        hist, bin_edges = np.histogram(scores, bins=self.n_bins_)
+        # fallback to pre-v3.6.10 attribute when loading an older pickle
+        n_bins = getattr(self, 'n_bins_', self.n_bins)
+        hist, bin_edges = np.histogram(scores, bins=n_bins)
 
         # find n_selected largest bins
         max_bins = argmaxn(hist, n=self.n_selected)
