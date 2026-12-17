@@ -176,7 +176,7 @@ class LSCP(BaseDetector):
         # as given so get_params()/clone() describe the estimator the user
         # built (#754); the resolved generator is a fitted attribute.
         self.random_state_ = check_random_state(self.random_state)
-        X = check_array(X)
+        X = check_array(X, ensure_min_samples=2)
         self._set_n_classes(y)
         self.n_features_ = X.shape[1]
 

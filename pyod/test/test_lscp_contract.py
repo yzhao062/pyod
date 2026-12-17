@@ -199,6 +199,13 @@ class TestLSCPParameterContract(unittest.TestCase):
         assert scores.shape == (25,)
         assert np.isfinite(scores).all()
 
+    def test_single_training_row_raises(self):
+        # The local region needs two distinct training rows; one row used
+        # to reach an assertion, or loop forever under python -O.
+        clf = LSCP(detector_list=_two_lof_detectors(), random_state=0)
+        with self.assertRaises(ValueError):
+            clf.fit(np.zeros((1, 2)))
+
     def test_legacy_v369_attribute_layout_fallback(self):
         # Models pickled on <= v3.6.9 lack random_state_ and n_bins_, and
         # store resolved values on random_state and n_bins instead.
