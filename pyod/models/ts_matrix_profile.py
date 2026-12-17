@@ -17,6 +17,8 @@ Reference:
 # Author: Yue Zhao <yzhao062@gmail.com>
 # License: BSD 2 clause
 
+import warnings
+
 import numpy as np
 from sklearn.utils.validation import check_is_fitted
 
@@ -168,6 +170,43 @@ def _update_mp(mp, QT, mu, sigma, const_mask, m, j, exclusion_zone, n_subseq):
     mp[mask] = dist[mask]
 
 
+def _aggregate_valid_channel_scores(per_channel_ts_scores, method='max'):
+    """Aggregate per-channel scores across channels valid at each timestamp."""
+    if all(np.all(ch_valid) for _, ch_valid in per_channel_ts_scores):
+        scores_list = [ch_scores for ch_scores, _ in per_channel_ts_scores]
+        scores = aggregate_channel_scores(scores_list, method=method)
+        return scores, np.ones(len(scores), dtype=bool)
+
+    n_timestamps = len(per_channel_ts_scores[0][0])
+    normalized = []
+    any_valid = np.zeros(n_timestamps, dtype=bool)
+    for ch_scores, ch_valid in per_channel_ts_scores:
+        valid_vals = ch_scores[ch_valid]
+        mu = np.mean(valid_vals)
+        sigma = np.std(valid_vals)
+        norm_ch = np.full(n_timestamps, np.nan, dtype=np.float64)
+        if sigma > 0:
+            norm_ch[ch_valid] = (valid_vals - mu) / sigma
+        else:
+            norm_ch[ch_valid] = valid_vals - mu
+        normalized.append(norm_ch)
+        any_valid |= ch_valid
+
+    stacked = np.column_stack(normalized)
+    with warnings.catch_warnings():
+        warnings.filterwarnings(
+            "ignore", message="All-NaN slice encountered",
+            category=RuntimeWarning)
+        warnings.filterwarnings(
+            "ignore", message="Mean of empty slice",
+            category=RuntimeWarning)
+        if method == 'max':
+            scores = np.nanmax(stacked, axis=1)
+        else:
+            scores = np.nanmean(stacked, axis=1)
+    return scores, any_valid
+
+
 class MatrixProfile(BaseDetector):
     """Matrix Profile time series anomaly detector using STOMP.
 
@@ -180,6 +219,15 @@ class MatrixProfile(BaseDetector):
     data. ``decision_function``, ``predict``, ``predict_proba``, and
     ``predict_confidence`` raise ``NotImplementedError`` when called
     with new data.
+
+    A channel that is constant over the whole series has no
+    z-normalized shape, so it is dropped. Windows whose distance is not
+    finite (constant windows) are skipped, and timestamps covered only
+    by such windows in every channel get ``threshold_`` as their score
+    and label 0. For multivariate input, each timestamp is scored from
+    the channels that have a valid window there. ``fit`` raises
+    ``ValueError`` when no channel has a finite matrix profile value,
+    for example on a constant series.
 
     Parameters
     ----------
@@ -257,30 +305,40 @@ class MatrixProfile(BaseDetector):
         per_channel_ts_scores = []
         for ch in range(n_channels):
             ts = X[:, ch]
+            if np.ptp(ts) == 0:
+                # Exactly constant channel: skip it. The rolling-std test in
+                # _compute_matrix_profile misses constants at non-zero
+                # offsets because of round-off in the cumulative sums.
+                continue
             mp = _compute_matrix_profile(ts, m)
 
             # Map subsequence-level MP scores back to timestamps
             # step=1 since MP computes all subsequences
             scores, valid_mask = map_scores_to_timestamps(
                 mp, m, step=1, n_timestamps=n_timestamps,
-                aggregation=self.channel_aggregation)
-            per_channel_ts_scores.append((scores, valid_mask))
+                aggregation=self.channel_aggregation,
+                ignore_nonfinite=True)
+            if np.any(valid_mask):
+                per_channel_ts_scores.append((scores, valid_mask))
 
-        if n_channels == 1:
+        if not per_channel_ts_scores:
+            raise ValueError(
+                "MatrixProfile found no finite matrix profile values. The "
+                "input is constant, or window_size=%d is too large for %d "
+                "timestamps (a non-constant series needs at least "
+                "window_size + window_size // 4 + 1 timestamps)."
+                % (m, n_timestamps))
+
+        if len(per_channel_ts_scores) == 1:
             scores, valid_mask = per_channel_ts_scores[0]
         else:
-            # Aggregate across channels
-            # First, fill NaN positions in each channel with 0 for aggregation
-            filled_scores = []
-            combined_valid = per_channel_ts_scores[0][1].copy()
-            for ch_scores, ch_valid in per_channel_ts_scores:
-                filled = ch_scores.copy()
-                filled[~ch_valid] = 0.0
-                filled_scores.append(filled)
-                combined_valid &= ch_valid
-            scores = aggregate_channel_scores(
-                filled_scores, method=self.channel_aggregation)
-            valid_mask = combined_valid
+            scores, valid_mask = _aggregate_valid_channel_scores(
+                per_channel_ts_scores, method=self.channel_aggregation)
+
+        if not np.any(valid_mask):
+            raise ValueError(
+                "Input time series has no timestamps with finite scores "
+                "across non-constant channels.")
 
         # Masked-score workflow: compute threshold on valid scores only
         valid_scores = scores[valid_mask]

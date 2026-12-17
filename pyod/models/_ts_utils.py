@@ -48,7 +48,8 @@ def sliding_windows(X, window_size, step=1):
 
 
 def map_scores_to_timestamps(window_scores, window_size, step,
-                              n_timestamps, aggregation='max'):
+                              n_timestamps, aggregation='max',
+                              ignore_nonfinite=False):
     """Map window-level scores back to per-timestamp scores.
 
     Parameters
@@ -58,6 +59,8 @@ def map_scores_to_timestamps(window_scores, window_size, step,
     step : int
     n_timestamps : int
     aggregation : str, 'max' or 'mean'
+    ignore_nonfinite : bool, optional (default=False)
+        If True, non-finite (NaN or inf) window scores are skipped.
 
     Returns
     -------
@@ -68,6 +71,8 @@ def map_scores_to_timestamps(window_scores, window_size, step,
     counts = np.zeros(n_timestamps)
 
     for i, score in enumerate(window_scores):
+        if ignore_nonfinite and not np.isfinite(score):
+            continue
         start = i * step
         end = min(start + window_size, n_timestamps)
         if aggregation == 'max':
