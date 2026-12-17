@@ -181,6 +181,12 @@ class MatrixProfile(BaseDetector):
     ``predict_confidence`` raise ``NotImplementedError`` when called
     with new data.
 
+    A channel that is constant over the whole series has no
+    z-normalized shape, so it is dropped, and ``fit`` raises
+    ``ValueError`` when every channel is constant. A constant stretch
+    inside a channel still gives the timestamps it covers an ``inf``
+    score.
+
     Parameters
     ----------
     window_size : int, optional (default=50)
@@ -257,6 +263,11 @@ class MatrixProfile(BaseDetector):
         per_channel_ts_scores = []
         for ch in range(n_channels):
             ts = X[:, ch]
+            if np.ptp(ts) == 0:
+                # Exactly constant channel: skip it. The rolling-std test in
+                # _compute_matrix_profile misses constants at non-zero
+                # offsets because of round-off in the cumulative sums.
+                continue
             mp = _compute_matrix_profile(ts, m)
 
             # Map subsequence-level MP scores back to timestamps
@@ -266,7 +277,12 @@ class MatrixProfile(BaseDetector):
                 aggregation=self.channel_aggregation)
             per_channel_ts_scores.append((scores, valid_mask))
 
-        if n_channels == 1:
+        if not per_channel_ts_scores:
+            raise ValueError(
+                "MatrixProfile cannot score a series whose channels are "
+                "all constant.")
+
+        if len(per_channel_ts_scores) == 1:
             scores, valid_mask = per_channel_ts_scores[0]
         else:
             # Aggregate across channels
