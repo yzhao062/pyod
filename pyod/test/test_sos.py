@@ -4,7 +4,9 @@
 import os
 import sys
 import unittest
+import warnings
 
+import numpy as np
 # noinspection PyProtectedMember
 from numpy.testing import assert_allclose
 from numpy.testing import assert_array_less
@@ -169,6 +171,105 @@ class TestSOS(unittest.TestCase):
         H_ref = float(np.log(sumA_ref) + beta * np.sum(D * A_ref) / sumA_ref)
         assert_allclose(np.asarray(A), A_ref, rtol=1e-12, atol=1e-15)
         assert_allclose(float(H), H_ref, rtol=1e-12, atol=1e-15)
+
+    def test_duplicate_rows_finite_no_warning(self):
+        # Regression test for issue #83: >=6 identical rows with default
+        # perplexity=4.5 must yield finite scores without overflow warning.
+        rng = np.random.RandomState(0)
+        base = rng.randn(40, 3)
+        X = np.vstack([base, np.repeat(base[:1], 5, axis=0)])
+        with warnings.catch_warnings():
+            warnings.filterwarnings('error', message='overflow encountered',
+                                    category=RuntimeWarning)
+            clf = SOS().fit(X)
+            pred_scores = clf.decision_function(X)
+        assert np.all(np.isfinite(clf.decision_scores_))
+        assert np.all(np.isfinite(pred_scores))
+
+    def test_binary_data_finite_no_warning(self):
+        # Regression test for issue #83: binary/low-cardinality data with
+        # many exact-zero neighbors must yield finite scores.
+        rng = np.random.RandomState(0)
+        X = rng.randint(0, 2, size=(60, 4)).astype(float)
+        with warnings.catch_warnings():
+            warnings.filterwarnings('error', message='overflow encountered',
+                                    category=RuntimeWarning)
+            clf = SOS().fit(X)
+            pred_scores = clf.decision_function(X)
+        assert np.all(np.isfinite(clf.decision_scores_))
+        assert np.all(np.isfinite(pred_scores))
+
+    def test_duplicate_rows_cityblock_finite_no_warning(self):
+        # Regression test for issue #83: 7x repeat with cityblock metric
+        # produces exact zero distances reliably.
+        rng = np.random.RandomState(0)
+        base = rng.randn(40, 3)
+        X = np.vstack([base, np.repeat(base[:1], 6, axis=0)])
+        with warnings.catch_warnings():
+            warnings.filterwarnings('error', message='overflow encountered',
+                                    category=RuntimeWarning)
+            clf = SOS(metric='cityblock').fit(X)
+            pred_scores = clf.decision_function(X)
+        assert np.all(np.isfinite(clf.decision_scores_))
+        assert np.all(np.isfinite(pred_scores))
+
+    def test_tiny_scale_scores_unchanged(self):
+        # The overflow stop in _d2a must not fire on legitimate data whose
+        # pairwise distances are very small: rescaled data needs a precision
+        # near the reciprocal of its distances (above 1e300 for cityblock
+        # distances near 1e-302) and must give the same scores up to the
+        # bisection tolerance.
+        rng = np.random.RandomState(0)
+        X = rng.randn(60, 3)
+        ref = SOS().fit(X).decision_scores_
+        scaled = SOS().fit(X * 1e-120).decision_scores_
+        assert_allclose(scaled, ref, atol=1e-3)
+        X = rng.rand(10, 3)
+        ref = SOS(metric='cityblock').fit(X).decision_scores_
+        scaled = SOS(metric='cityblock').fit(X * 1e-302).decision_scores_
+        assert_allclose(scaled, ref, atol=1e-3)
+
+    def test_binary_unique_cityblock_finite(self):
+        # Regression test for issue #83: binary data without exact duplicates
+        # under cityblock metric can hit unreachable perplexity due to tied
+        # minimum nonzero distances, causing sumA=0 NaN oscillation.
+        rng = np.random.RandomState(0)
+        X = np.unique(rng.randint(0, 2, size=(100, 12)).astype(float), axis=0)
+        with warnings.catch_warnings():
+            warnings.filterwarnings('error', message='overflow encountered',
+                                    category=RuntimeWarning)
+            clf = SOS(metric='cityblock').fit(X)
+            pred_scores = clf.decision_function(X)
+        assert np.all(np.isfinite(clf.decision_scores_))
+        assert np.all(np.isfinite(pred_scores))
+
+    def test_equidistant_nonzero_neighbors_finite(self):
+        # Regression test for issue #83: a point with >= perplexity equidistant
+        # neighbors at the same nonzero distance (6 neighbors at radius 3.0)
+        # cannot reach default perplexity=4.5 and must still yield finite
+        # scores.
+        rng = np.random.RandomState(0)
+        X = np.vstack([
+            np.zeros((1, 3)),
+            3.0 * np.eye(3),
+            -3.0 * np.eye(3),
+            rng.randn(20, 3) + 20.0,
+        ])
+        with warnings.catch_warnings():
+            warnings.filterwarnings('error', message='overflow encountered',
+                                    category=RuntimeWarning)
+            clf = SOS().fit(X)
+            pred_scores = clf.decision_function(X)
+        assert np.all(np.isfinite(clf.decision_scores_))
+        assert np.all(np.isfinite(pred_scores))
+
+    def test_single_sample_query_does_not_raise(self):
+        # A one-row query has no neighbors. The fallback in _d2a must leave
+        # the (NaN) result of that degenerate input alone instead of raising.
+        with warnings.catch_warnings():
+            warnings.simplefilter('ignore', RuntimeWarning)
+            scores = self.clf.decision_function(self.X_test[:1])
+        assert scores.shape == (1,)
 
     def tearDown(self):
         pass
