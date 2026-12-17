@@ -127,7 +127,6 @@ class TestEmbeddingOD(unittest.TestCase):
                 clf = EmbeddingOD(
                     encoder=_mock_encoder, detector='KNN',
                     contamination=self.contamination).fit(self.X_train, y_single)
-            assert_equal(clf._classes, 2)
             for method in ('linear', 'unify'):
                 proba = clf.predict_proba(self.X_test, method=method)
                 assert_equal(proba.shape, (self.n_test, 2))

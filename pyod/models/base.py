@@ -212,7 +212,7 @@ class BaseDetector(BaseEstimator, metaclass=abc.ABCMeta):
 
         test_scores = self.decision_function(X)
 
-        probs = np.zeros([len(test_scores), int(self._classes)])
+        probs = np.zeros([len(test_scores), max(2, int(self._classes))])
         if method == 'linear':
             scaler = MinMaxScaler().fit(train_scores.reshape(-1, 1))
             probs[:, 1] = scaler.transform(
@@ -566,7 +566,7 @@ class BaseDetector(BaseEstimator, metaclass=abc.ABCMeta):
         self._classes = 2  # default as binary classification
         if y is not None:
             check_classification_targets(y)
-            self._classes = max(2, len(np.unique(y)))
+            self._classes = len(np.unique(y))
             warnings.warn(
                 "y should not be presented in unsupervised learning.")
         return self

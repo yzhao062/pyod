@@ -332,7 +332,7 @@ class EmbeddingOD(BaseDetector):
         test_scores = self.decision_function(X)
         n_samples = len(X)
 
-        probs = np.zeros([n_samples, int(self._classes)])
+        probs = np.zeros([n_samples, max(2, int(self._classes))])
         if method == 'linear':
             scaler = MinMaxScaler().fit(train_scores.reshape(-1, 1))
             probs[:, 1] = scaler.transform(
