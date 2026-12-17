@@ -183,9 +183,9 @@ class MatrixProfile(BaseDetector):
 
     A channel that is constant over the whole series has no
     z-normalized shape, so it is dropped, and ``fit`` raises
-    ``ValueError`` when every channel is constant. A constant stretch
-    inside a channel still gives the timestamps it covers an ``inf``
-    score.
+    ``ValueError`` when every channel is constant. A flat stretch inside
+    a channel is scored as before: windows that the rolling standard
+    deviation finds constant get an ``inf`` distance.
 
     Parameters
     ----------
