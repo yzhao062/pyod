@@ -203,7 +203,7 @@ class TestLSCPParameterContract(unittest.TestCase):
         # The local region needs two distinct training rows; one row used
         # to reach an assertion, or loop forever under python -O.
         clf = LSCP(detector_list=_two_lof_detectors(), random_state=0)
-        with self.assertRaises(ValueError):
+        with self.assertRaisesRegex(ValueError, "minimum of 2"):
             clf.fit(np.zeros((1, 2)))
 
     def test_legacy_v369_attribute_layout_fallback(self):
