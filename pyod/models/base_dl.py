@@ -99,6 +99,14 @@ class BaseDeepLearningDetector(BaseDetector):
     criterion_params : dict, optional (default={})
         Additional parameters for the criterion.
         For example, `criterion_params={'reduction': 'sum'}`.
+
+    Attributes
+    ----------
+    history_ : dict
+        Training history containing 'loss', with one entry per epoch.
+        Scalar losses are stored as floats, and multiple loss components
+        are stored as lists of their mean values across batches.
+        The history is reset on every call to fit.
     """
 
     def __init__(self,
@@ -148,8 +156,8 @@ class BaseDeepLearningDetector(BaseDetector):
                 raise ValueError('Invalid criterion class.')
             else:
                 if isinstance(criterion_name, str):
-                    self.criterion = get_criterion_by_name(name=criterion_name,
-                                                           **self.criterion_params)
+                    self.criterion = get_criterion_by_name(
+                        name=criterion_name, **self.criterion_params)
                 else:
                     raise ValueError('Invalid criterion name.')
 
@@ -183,6 +191,7 @@ class BaseDeepLearningDetector(BaseDetector):
         # validate inputs X and y (optional)
         X = check_array(X)
         self._set_n_classes(y)
+        self.history_ = {'loss': []}
 
         self.data_num, self.feature_size = X.shape
         self.build_model()
@@ -245,7 +254,12 @@ class BaseDeepLearningDetector(BaseDetector):
             for batch_data in train_loader:
                 loss = self.training_forward(batch_data)
                 overall_loss.append(loss)
-            # loss could be a tuple or a single value
+            # Record the mean loss of each epoch.
+            # Preserve individual components for multi-loss detectors.
+            epoch_loss = np.mean(overall_loss, axis=0)
+            self.history_['loss'].append(epoch_loss.tolist())
+
+            # Preserve existing verbose logging behavior.
             if isinstance(loss, (tuple, list)):
                 overall_loss = np.mean([l for l in overall_loss])
             else:

@@ -100,6 +100,10 @@ class AutoEncoder(BaseDeepLearningDetector):
     criterion : torch.nn.modules
         The loss function used to train the model.
 
+    history_ : dict
+        Training history containing mean loss values for each epoch.
+        Multiple loss components are stored as lists.
+
     decision_scores_ : numpy array of shape (n_samples,)
         The outlier scores of the training data.
         The higher, the more abnormal. Outliers tend to have higher
