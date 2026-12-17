@@ -206,6 +206,26 @@ class TestPredictProbaUnify(unittest.TestCase):
         assert_allclose(proba[:, 1], expected)
         assert_allclose(proba[:, 0], 1 - expected)
 
+    def test_nonrepresentable_constant_scores_unify(self):
+        # Non-representable constant scores (e.g. 0.1, 0.7) can yield
+        # non-zero np.std from mean summation rounding unless handled.
+        for c, n in ((0.1, 7), (0.7, 30), (1.0 / 3.0, 30)):
+            clf = ScorePassthrough().fit(np.full(n, c))
+            assert_equal(clf._sigma, 0.0)
+            test_scores = np.array([c, c + 1.0, c - 1.0, np.nan])
+            with warnings.catch_warnings(record=True) as caught:
+                warnings.simplefilter("always", RuntimeWarning)
+                proba = clf.predict_proba(test_scores, method="unify")
+            runtime_warnings = [
+                item for item in caught
+                if issubclass(item.category, RuntimeWarning)
+            ]
+            assert_equal(len(runtime_warnings), 0)
+            assert_allclose(proba[0], [1.0, 0.0])
+            assert_allclose(proba[1], [0.0, 1.0])
+            assert_allclose(proba[2], [1.0, 0.0])
+            assert_equal(np.isnan(proba[3]).all(), True)
+
 
 class TestBASE(unittest.TestCase):
     def setUp(self):
@@ -263,6 +283,33 @@ class TestBASE(unittest.TestCase):
         probs, confidence = clf.predict_proba(X_list, return_confidence=True)
         assert_equal(probs.shape, (self.n_test, 2))
         assert_equal(confidence.shape, (self.n_test,))
+
+    def test_predict_proba_single_class_y(self):
+        # Issues #292, #299: single-class y must keep 2 probability columns.
+        ref = KNN(contamination=self.contamination).fit(self.X_train)
+        for y_val in (0, 1):
+            y_single = np.full(self.n_train, y_val, dtype=int)
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore", UserWarning)
+                clf = KNN(contamination=self.contamination).fit(
+                    self.X_train, y_single)
+            assert_equal(clf._classes, 2)
+            for method in ('linear', 'unify'):
+                proba = clf.predict_proba(self.X_test, method=method)
+                assert_equal(proba.shape, (self.n_test, 2))
+                assert_allclose(
+                    proba, ref.predict_proba(self.X_test, method=method))
+
+        # 3+ distinct labels retain their column count.
+        y_three = np.arange(self.n_train) % 3
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", UserWarning)
+            clf3 = KNN(contamination=self.contamination).fit(
+                self.X_train, y_three)
+        for method in ('linear', 'unify'):
+            assert_equal(
+                clf3.predict_proba(self.X_test, method=method).shape,
+                (self.n_test, 3))
 
     def test_predict_confidence(self):
         # TODO: create uniform testcases

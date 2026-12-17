@@ -3,9 +3,12 @@
 import os
 import sys
 import unittest
+import warnings
+from unittest.mock import patch
 
 import numpy as np
-from numpy.testing import assert_equal
+from numpy.testing import assert_allclose, assert_equal
+from scipy.special import erf
 from sklearn.base import clone
 
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
@@ -69,6 +72,67 @@ class TestEmbeddingOD(unittest.TestCase):
         pred_proba = self.clf.predict_proba(self.X_test, method='unify')
         assert (pred_proba.min() >= 0)
         assert (pred_proba.max() <= 1)
+        test_scores = self.clf.decision_function(self.X_test)
+        expected = erf(
+            (test_scores - self.clf._mu) / (self.clf._sigma * np.sqrt(2))
+        ).clip(0, 1)
+        assert_allclose(pred_proba[:, 1], expected)
+        assert_allclose(pred_proba[:, 0], 1 - expected)
+
+    def test_prediction_proba_unify_zero_std(self):
+        def const_enc(X):
+            return np.asarray(X, dtype=float).reshape(-1, 1) * np.ones((1, 4))
+
+        clf = EmbeddingOD(encoder=const_enc, detector='KNN', standardize=False)
+        clf.fit([1.0] * 30)
+        assert_equal(clf._sigma, 0.0)
+
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter('always', RuntimeWarning)
+            proba = clf.predict_proba([1.0, 5.0], method='unify')
+
+        runtime_warnings = [
+            item for item in caught
+            if issubclass(item.category, RuntimeWarning)
+        ]
+        assert_equal(len(runtime_warnings), 0)
+        assert_equal(np.isfinite(proba).all(), True)
+        assert_allclose(proba[0], [1.0, 0.0])
+        assert_allclose(proba[1], [0.0, 1.0])
+
+        # Also verify below-mean and NaN score handling via the shared helper.
+        with patch.object(clf, 'decision_function',
+                          return_value=np.array([0.0, np.nan, 2.0, -1.0])):
+            with warnings.catch_warnings(record=True) as caught_nan:
+                warnings.simplefilter('always', RuntimeWarning)
+                proba_nan = clf.predict_proba(['a', 'b', 'c', 'd'],
+                                              method='unify')
+        runtime_warnings_nan = [
+            item for item in caught_nan
+            if issubclass(item.category, RuntimeWarning)
+        ]
+        assert_equal(len(runtime_warnings_nan), 0)
+        assert_allclose(proba_nan[0], [1.0, 0.0])
+        assert_equal(np.isnan(proba_nan[1]).all(), True)
+        assert_allclose(proba_nan[2], [0.0, 1.0])
+        assert_allclose(proba_nan[3], [1.0, 0.0])
+
+    def test_prediction_proba_single_class_y(self):
+        ref = EmbeddingOD(encoder=_mock_encoder, detector='KNN',
+                          contamination=self.contamination).fit(self.X_train)
+        for y_val in (0, 1):
+            y_single = np.full(self.n_train, y_val, dtype=int)
+            with warnings.catch_warnings():
+                warnings.simplefilter('ignore', UserWarning)
+                clf = EmbeddingOD(
+                    encoder=_mock_encoder, detector='KNN',
+                    contamination=self.contamination).fit(self.X_train, y_single)
+            assert_equal(clf._classes, 2)
+            for method in ('linear', 'unify'):
+                proba = clf.predict_proba(self.X_test, method=method)
+                assert_equal(proba.shape, (self.n_test, 2))
+                assert_allclose(
+                    proba, ref.predict_proba(self.X_test, method=method))
 
     def test_prediction_proba_parameter(self):
         with self.assertRaises(ValueError):
