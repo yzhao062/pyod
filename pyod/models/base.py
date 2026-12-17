@@ -212,7 +212,7 @@ class BaseDetector(BaseEstimator, metaclass=abc.ABCMeta):
 
         test_scores = self.decision_function(X)
 
-        probs = np.zeros([len(test_scores), int(self._classes)])
+        probs = np.zeros([len(test_scores), max(2, int(self._classes))])
         if method == 'linear':
             scaler = MinMaxScaler().fit(train_scores.reshape(-1, 1))
             probs[:, 1] = scaler.transform(
@@ -227,10 +227,7 @@ class BaseDetector(BaseEstimator, metaclass=abc.ABCMeta):
 
         elif method == 'unify':
             # turn output into probability
-            pre_erf_score = (test_scores - self._mu) / (
-                    self._sigma * np.sqrt(2))
-            erf_score = erf(pre_erf_score)
-            probs[:, 1] = erf_score.clip(0, 1).ravel()
+            probs[:, 1] = self._unify_scores(test_scores).ravel()
             probs[:, 0] = 1 - probs[:, 1]
 
             if return_confidence:
@@ -241,6 +238,24 @@ class BaseDetector(BaseEstimator, metaclass=abc.ABCMeta):
         else:
             raise ValueError(method,
                              'is not a valid probability conversion method')
+
+    def _unify_scores(self, test_scores):
+        """Convert raw decision scores to unifying probabilities in [0, 1]."""
+        # Identical training scores have zero variance (#510). Dividing
+        # by that deviation warns and returns NaN. Points at the training
+        # score stay at the Gaussian mean; points above or below it sit
+        # at +/- infinity, which erf then maps into [0, 1]. A NaN test
+        # score is not comparable, so it stays NaN instead of becoming 0.
+        scale = self._sigma * np.sqrt(2)
+        if scale == 0:
+            centered = np.asarray(test_scores, dtype=float) - self._mu
+            pre_erf_score = np.zeros_like(centered, dtype=float)
+            pre_erf_score[centered > 0] = np.inf
+            pre_erf_score[centered < 0] = -np.inf
+            pre_erf_score[np.isnan(centered)] = np.nan
+        else:
+            pre_erf_score = (test_scores - self._mu) / scale
+        return erf(pre_erf_score).clip(0, 1)
 
     def predict_confidence(self, X):
         """Predict the model's confidence in making the same prediction
@@ -582,9 +597,15 @@ class BaseDetector(BaseEstimator, metaclass=abc.ABCMeta):
                 self.threshold_ = np.sum(self.labels_) / len(self.labels_)
 
         # calculate for predict_proba()
-
-        self._mu = np.mean(self.decision_scores_)
-        self._sigma = np.std(self.decision_scores_)
+        # Avoid summation rounding making np.std non-zero for constant scores.
+        scores = np.asarray(self.decision_scores_)
+        if scores.size > 0 and np.isfinite(scores.flat[0]) and np.all(
+                scores == scores.flat[0]):
+            self._mu = float(scores.flat[0])
+            self._sigma = 0.0
+        else:
+            self._mu = np.mean(self.decision_scores_)
+            self._sigma = np.std(self.decision_scores_)
 
         return self
 

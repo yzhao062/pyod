@@ -204,6 +204,46 @@ class TestBaseDL(unittest.TestCase):
         dummy_clf.fit(self.X_train, self.y_train)
         self.assertEqual(dummy_clf.decision_scores_.all(), zero_scores.all())
 
+    def test_training_history_and_refit(self):
+        from unittest.mock import patch
+
+        clf = DummyDetector(epoch_num=2, verbose=0)
+        clf.batch_size = 2
+        X = self.X_train[:4]
+
+        self.assertFalse(hasattr(clf, 'history_'))
+
+        with patch.object(
+            clf, 'training_forward',
+            side_effect=[2.0, 4.0, 6.0, 8.0]
+        ):
+            clf.fit(X)
+
+        self.assertEqual(clf.history_['loss'], [3.0, 7.0])
+
+        with patch.object(
+            clf, 'training_forward',
+            side_effect=[10.0, 12.0, 14.0, 16.0]
+        ):
+            clf.fit(X)
+
+        self.assertEqual(clf.history_['loss'], [11.0, 15.0])
+
+    def test_multiple_loss_history(self):
+        from unittest.mock import patch
+
+        clf = DummyDetector2(epoch_num=1, verbose=0)
+        clf.batch_size = 2
+        X = self.X_train[:4]
+
+        with patch.object(
+            clf, 'training_forward',
+            side_effect=[(2.0, 4.0), (4.0, 8.0)]
+        ):
+            clf.fit(X)
+
+        self.assertEqual(clf.history_['loss'], [[3.0, 6.0]])
+
     def test_save_load(self):
         zero_scores = np.zeros(self.n_train)
 
