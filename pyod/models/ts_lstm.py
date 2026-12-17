@@ -49,6 +49,11 @@ class LSTMAD(BaseDetector):
 
     Attributes
     ----------
+    history_ : dict
+        Training history containing 'loss', with one value per training
+        epoch. Each value is the mean of the mini-batch losses in that
+        epoch. Reset on every call to fit.
+
     decision_scores_ : numpy array of shape (n_timestamps,)
         Outlier scores of the training data. Higher is more abnormal.
         First ``window_size`` timestamps are filled with ``threshold_``

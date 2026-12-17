@@ -439,6 +439,12 @@ class AnomalyTransformer(BaseDetector):
 
     Attributes
     ----------
+    history_ : dict
+        Training history containing 'loss', with one value per training
+        epoch. Each value is the mean over mini-batches of the minimize
+        phase loss. The maximize phase loss is not recorded. Reset on
+        every call to fit.
+
     decision_scores_ : numpy array of shape (n_timestamps,)
         Outlier scores of the training data. Higher is more abnormal.
 

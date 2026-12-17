@@ -242,7 +242,11 @@ class DeepSVDD(BaseDetector):
         Attributes
         ----------
         history_ : dict
-            Training history containing 'loss' (list of loss values per epoch).
+            Training history containing 'loss', with one value per training
+            epoch. Each value is the sum of the mini-batch losses in that
+            epoch (the same quantity the verbose log prints), so its scale
+            grows with the number of mini-batches. Reset on every call to
+            fit.
 
         decision_scores_ : numpy array of shape (n_samples,)
             The outlier scores of the training data.

@@ -156,8 +156,8 @@ class BaseDeepLearningDetector(BaseDetector):
                 raise ValueError('Invalid criterion class.')
             else:
                 if isinstance(criterion_name, str):
-                    self.criterion = get_criterion_by_name(
-                        name=criterion_name, **self.criterion_params)
+                    self.criterion = get_criterion_by_name(name=criterion_name,
+                                                           **self.criterion_params)
                 else:
                     raise ValueError('Invalid criterion name.')
 

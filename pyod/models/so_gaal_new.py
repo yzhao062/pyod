@@ -99,8 +99,9 @@ class SO_GAAL(BaseDeepLearningDetector):
 
     history_ : dict
         Training history containing 'loss', with one entry per epoch.
-        Each entry contains the mean discriminator and generator
-        losses across mini-batches, respectively.
+        Each entry is [mean discriminator loss, mean generator loss] across
+        mini-batches. The generator loss is recorded as 0.0 for epochs in
+        which the generator is not trained.
         Reset on every call to fit.
     """
 

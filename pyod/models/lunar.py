@@ -208,6 +208,11 @@ class LUNAR(BaseDetector):
 
     Attributes
     ----------
+    history_ : dict
+        Training history containing 'loss', with one value per training
+        epoch. Each epoch is one full-batch update, and the value is the
+        summed loss over all training samples, including the generated
+        negative samples. Reset on every call to fit.
     """
 
     def __init__(self, model_type="WEIGHT", n_neighbours=5,

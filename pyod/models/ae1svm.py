@@ -226,6 +226,13 @@ class AE1SVM(BaseDetector):
 
     kernel_approx_features : int, optional (default=1000)
         Number of random Fourier features to approximate the kernel.
+
+    Attributes
+    ----------
+    history_ : dict
+        Training history containing 'loss', with one value per training
+        epoch. Each value is the mean of the mini-batch losses in that
+        epoch. Reset on every call to fit.
     """
 
     def __init__(self, hidden_neurons=None, hidden_activation='relu',

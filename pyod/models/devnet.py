@@ -261,6 +261,11 @@ class DevNet(BaseDetector):
     model : torch.nn.Module
         Fitted PyTorch network.
 
+    history_ : dict
+        Training history containing 'loss', with one value per training
+        epoch. Each value is the mean of the mini-batch losses in that
+        epoch. Reset on every call to fit.
+
     decision_scores_ : numpy array of shape (n_samples,)
         Outlier scores computed on the training data.  Higher values are
         more anomalous.
