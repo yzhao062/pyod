@@ -1,0 +1,2 @@
+# PyG 2.8.1 calls torch.jit.script. See workflows/torch-compat.yml.
+torch<2.16
