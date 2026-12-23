@@ -53,6 +53,7 @@ xgboost = ["xgboost"]
 combo = ["combo"]
 pythresh = ["pythresh"]
 embedding = ["sentence-transformers>=5.0.0"]
+ts-embedding = ["chronos-forecasting>=1.5", "numpy>=1.20"]
 openai = ["openai>=1.0"]
 huggingface = ["transformers>=4.25.1", "torch>=2.0", "Pillow"]
 graph = ["torch>=2.0", "torch_geometric>=2.0"]
@@ -72,6 +73,7 @@ all = [
     "mcp>=1.0",
     "librosa>=0.10",
     "soundfile",
+    "chronos-forecasting>=1.5",
 ]
 
 [project.urls]

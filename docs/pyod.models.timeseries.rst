@@ -1,7 +1,7 @@
 Time Series Detectors
 ======================
 
-PyOD has 7 dedicated time series detectors. Rankings from `TSB-AD <https://github.com/TheDatumOrg/TSB-AD>`_ (NeurIPS 2024, 1,070 datasets).
+PyOD provides dedicated time series detectors and a frozen-embedding wrapper. Rankings from `TSB-AD <https://github.com/TheDatumOrg/TSB-AD>`_ (NeurIPS 2024, 1,070 datasets).
 
 See :doc:`examples/timeseries` for usage and input format.
 
@@ -72,4 +72,13 @@ pyod.models.ts\_anomaly\_transformer module
     :members:
     :exclude-members: get_params, set_params
     :undoc-members:
+    :show-inheritance:
+
+
+pyod.models.ts\_embedding module
+--------------------------------
+
+.. automodule:: pyod.models.ts_embedding
+    :members:
+    :exclude-members: get_params, set_params
     :show-inheritance:

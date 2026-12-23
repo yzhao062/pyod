@@ -174,6 +174,9 @@ The extra names in the first column below are the only valid ones, and they are 
    * - ``embedding``
      - ``sentence-transformers>=5.0.0``
      - EmbeddingOD text detection
+   * - ``ts-embedding``
+     - ``chronos-forecasting>=1.5``, ``numpy>=1.20``
+     - Frozen Chronos T5 time-series embeddings
    * - ``openai``
      - ``openai>=1.0``
      - EmbeddingOD with OpenAI embeddings
