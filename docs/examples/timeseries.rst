@@ -64,3 +64,67 @@ Transductive vs Inductive
 Most time series detectors support both ``fit()`` and ``decision_function(X_test)``. One exception:
 
 * ``MatrixProfile`` is **transductive**: use ``decision_scores_`` after ``fit()``, no out-of-sample ``predict()``.
+
+
+Frozen time-series embeddings
+-----------------------------
+
+``TimeSeriesEmbeddingOD`` applies the existing ``EmbeddingOD`` pipeline to
+sliding windows, then averages overlapping window scores at each timestamp.
+The built-in backend uses frozen Chronos T5 encoder states. It does not train
+or sample forecasts from the foundation model.
+
+Install with ``pip install 'pyod[ts-embedding]'``. The built-in Chronos backend
+also follows the Python version requirements of ``chronos-forecasting``.
+
+.. code-block:: python
+
+    import numpy as np
+    from pyod.models.ts_embedding import TimeSeriesEmbeddingOD
+
+    rng = np.random.default_rng(42)
+    train = rng.normal(size=(200, 2))  # time, channels
+    test = rng.normal(size=(100, 2))
+    detector = TimeSeriesEmbeddingOD(
+        encoder="amazon/chronos-t5-tiny", window_size=32,
+        detector="IForest", random_state=42,
+    ).fit(train)
+    scores = detector.decision_function(test)  # shape (100,)
+    labels = detector.predict(test)
+
+Each call constructs windows from that input series only. Split data
+chronologically before calling ``fit`` and ``decision_function``. PCA,
+standardization and the classical detector are fitted on training embeddings
+only. A checkpoint is downloaded on first use; use a local Chronos T5
+checkpoint directory for offline inference.
+
+This is **offline** scoring. A score may use later observations within the
+same test series, because a window contributes to every timestamp it covers.
+Do not treat this as a causal or streaming alarm. Overlap averaging smooths
+and can spread anomaly scores across segment boundaries.
+
+Inputs must be finite, regularly sampled, and have the same channels at
+training and inference. Short series and windows longer than the encoder's
+context limit are rejected. Missing observations must be handled before
+calling the detector. Chronos scales each context internally; absolute-level
+anomalies may require an additional detector on the original values.
+
+Other encoders can be supplied through a ``BaseEncoder`` or callable accepting
+``(n_windows, n_channels, window_size)`` and returning a 2D feature matrix.
+Only Chronos T5 checkpoints are supported by the built-in adapter. To choose
+a device explicitly, pass a configured ``ChronosEncoder(model_name, device)``.
+
+For an executable three-seed comparison with a raw-window Isolation Forest,
+run ``python examples/ts_embedding_example.py --model MODEL_OR_LOCAL_PATH``.
+The example reports ROC AUC, average precision and fit/scoring latency without
+point adjustment. It uses a synthetic frequency-change dataset and does not
+establish real-world accuracy or production readiness.
+
+For a real-data comparison, the example also accepts ``--nab-csv PATH`` and
+``--nab-labels PATH`` for NAB's ``realKnownCause/ambient_temperature_system_failure.csv``
+and ``labels/combined_windows.json``. It fits the first chronological quarter,
+requires that prefix to contain no labeled anomalies, and scores the rest.
+Hourly gaps are forward-filled separately within each split, using only past
+values; only originally observed test timestamps enter the metrics. The
+benchmark uses labels for evaluation and a training-prefix check, never to
+fit the detector.
