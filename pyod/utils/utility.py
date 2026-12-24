@@ -580,29 +580,41 @@ def generate_indices(random_state, bootstrap, n_population, n_samples):
 
 
 # todo: add a test for it in test_utility.py
-def get_optimal_n_bins(X, upper_bound=None, epsilon=1):
-    """ Determine optimal number of bins for a histogram using the Birge 
+def get_optimal_n_bins(X, upper_bound=None, epsilon=0):
+    """ Determine optimal number of bins for a histogram using the Birge
     Rozenblac method (see :cite:`birge2006many` for details.)
-     
-    See  https://doi.org/10.1051/ps:2006001 
-     
-    Parameters 
-    ---------- 
-    X : array-like of shape (n_samples, n_features) 
-        The samples to determine the optimal number of bins for. 
-         
-    upper_bound :  int, default=None 
-        The maximum value of n_bins to be considered. 
+
+    See  https://doi.org/10.1051/ps:2006001
+
+    The Birge Rozenblac criterion selects ``b`` maximizing
+
+    .. math:: L(b) = \\sum_{k: n_k > 0} n_k \\log(b n_k / n)
+                     - (b - 1 + \\log(b)^{2.5})
+
+    where :math:`n_k` is the number of samples in bin :math:`k`. The
+    penalization term is applied once per candidate histogram (not once per
+    bin), and empty bins contribute zero to the likelihood.
+
+    Parameters
+    ----------
+    X : array-like of shape (n_samples, n_features)
+        The samples to determine the optimal number of bins for.
+
+    upper_bound :  int, default=None
+        The maximum value of n_bins to be considered.
         If set to None, np.sqrt(X.shape[0]) will be used as upper bound,
         with a minimum of 2 so that one bin is considered for small samples.
-         
-    epsilon : float, default = 1 
-        A stabilizing term added to the logarithm to prevent division by zero. 
-         
-    Returns 
-    ------- 
-    optimal_n_bins : int 
-        The optimal value of n_bins according to the Birge Rozenblac method 
+
+    epsilon : float, default = 0
+        A stabilizing term added to the logarithm to prevent log(0). With
+        the default of 0, empty bins are excluded from the likelihood sum
+        instead, which matches the Birge Rozenblac paper. Nonzero values
+        are kept for backward compatibility but distort the criterion.
+
+    Returns
+    -------
+    optimal_n_bins : int
+        The optimal value of n_bins according to the Birge Rozenblac method
     """
     n = X.shape[0]
     if n == 0:
@@ -616,8 +628,11 @@ def get_optimal_n_bins(X, upper_bound=None, epsilon=1):
     for i, b in enumerate(range(1, upper_bound)):
         histogram, _ = np.histogram(X, bins=b)
 
+        # Only non-empty bins contribute to the likelihood (0*log(0)=0);
+        # the penalization term is applied once, not once per bin.
+        nonzero = histogram[histogram > 0]
         maximum_likelihood[i] = np.sum(
-            histogram * np.log(b * histogram / n + epsilon) - (
-                    b - 1 + np.power(np.log(b), 2.5)))
+            nonzero * np.log(b * nonzero / n + epsilon)) - (
+                b - 1 + np.power(np.log(b), 2.5))
 
     return np.argmax(maximum_likelihood) + 1
