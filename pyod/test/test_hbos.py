@@ -4,7 +4,7 @@
 import os
 import sys
 import unittest
-
+import pytest
 import numpy as np
 # noinspection PyProtectedMember
 from numpy.testing import assert_allclose
@@ -22,7 +22,11 @@ sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 from pyod.models.hbos import HBOS
 from pyod.utils.data import generate_data
 
-
+def test_value_on_internal_edge_uses_right_bin():
+    X = np.array([[0.]] * 6 + [[1.], [2.5], [3.]])
+    clf = HBOS(n_bins=3, alpha=0.1, contamination=0.2).fit(X)
+    assert clf.decision_scores_[6] == pytest.approx(2.24392558, rel=1e-6)
+    
 class TestHBOS(unittest.TestCase):
     def setUp(self):
         self.n_train = 200

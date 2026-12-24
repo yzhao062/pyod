@@ -235,7 +235,7 @@ def _calculate_outlier_scores_auto(X, bin_edges, hist, alpha,
         # >>> np.digitize(x, bins, right=True)
         # array([1, 4, 3, 2, 0, 5, 4], dtype=int64)
 
-        bin_inds = np.digitize(X[:, i], bin_edges[i], right=True)
+        bin_inds = np.digitize(X[:, i], bin_edges[i], right=False)
 
         # Calculate the outlying scores on dimension i
         # Add a regularizer for preventing overflow
@@ -324,7 +324,7 @@ def _calculate_outlier_scores(X, bin_edges, hist, n_bins, alpha,
         # >>> np.digitize(x, bins, right=True)
         # array([1, 4, 3, 2, 0, 5, 4], dtype=int64)
 
-        bin_inds = np.digitize(X[:, i], bin_edges[:, i], right=True)
+        bin_inds = np.digitize(X[:, i], bin_edges[:, i], right=False)
 
         # Calculate the outlying scores on dimension i
         # Add a regularizer for preventing overflow
