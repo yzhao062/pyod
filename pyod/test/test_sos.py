@@ -271,6 +271,14 @@ class TestSOS(unittest.TestCase):
             scores = self.clf.decision_function(self.X_test[:1])
         assert scores.shape == (1,)
 
+    def test_integer_input_matches_float_input(self):
+        X = np.random.RandomState(42).randint(0, 100, (60, 3))
+        expected = SOS().fit(X.astype(np.float64)).decision_scores_
+        for dtype in (np.int8, np.uint8, np.int16, np.int64):
+            clf = SOS().fit(X.astype(dtype))
+            assert_allclose(clf.decision_scores_, expected)
+            assert_allclose(clf.decision_function(X.astype(dtype)), expected)
+
     def tearDown(self):
         pass
 
