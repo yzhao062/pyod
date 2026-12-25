@@ -147,6 +147,9 @@ class SOS(BaseDetector):
             else:
                 D = X
         elif metric == 'euclidean':
+            # Squares and dot products overflow in narrow integer types.
+            if X.dtype.kind in 'biu':
+                X = X.astype(np.float64)
             sumX = np.sum(np.square(X), 1)
 
             # np.abs protects against extremely small negative values

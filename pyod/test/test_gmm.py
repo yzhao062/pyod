@@ -5,8 +5,9 @@ import os
 import sys
 import unittest
 
+import numpy as np
 # noinspection PyProtectedMember
-from numpy.testing import (assert_array_less, assert_equal,
+from numpy.testing import (assert_allclose, assert_array_less, assert_equal,
                            assert_raises)
 from sklearn.base import clone
 from sklearn.metrics import roc_auc_score
@@ -160,6 +161,16 @@ class TestGMM(unittest.TestCase):
             clf.decision_function(df_test)
             clf.predict(df_test)
             clf.predict_proba(df_test)
+
+    def test_integer_input_matches_float_input(self):
+        X = np.random.RandomState(42).randint(0, 200, (60, 3))
+        clf_int = GMM(random_state=42).fit(X)
+        clf_float = GMM(random_state=42).fit(X.astype(np.float64))
+
+        assert_allclose(clf_int.decision_scores_,
+                        clf_float.decision_scores_)
+        assert_allclose(clf_int.decision_function(X),
+                        clf_float.decision_function(X))
 
     def tearDown(self):
         pass
