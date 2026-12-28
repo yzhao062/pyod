@@ -170,6 +170,21 @@ class TestBaseDL(unittest.TestCase):
         # dummy_clf.fit(self.X_train)
         # self.assertEqual(dummy_clf.decision_scores_.all(), zero_scores.all())
 
+    def test_fit_with_fewer_samples_than_batch_size(self):
+        """A dataset smaller than one batch must still train.
+
+        The training loader used drop_last=True, so a dataset shorter than
+        batch_size produced no batches: train() iterated zero times and then
+        read a `loss` that was never assigned, raising UnboundLocalError.
+        """
+        X_small = self.X_train[:5]
+        self.assertLess(len(X_small), DummyDetector().batch_size)
+
+        for dummy_clf in (DummyDetector(verbose=0), DummyDetector2(verbose=0)):
+            dummy_clf.fit(X_small)
+            self.assertHasAttr(dummy_clf, 'decision_scores_')
+            self.assertEqual(len(dummy_clf.decision_scores_), len(X_small))
+
     def test_fit_returns_self(self):
         # BaseDetector.fit documents "Returns: self : object", but the deep
         # learning base returned None, so `clf.fit(X).predict(X)` raised
@@ -188,6 +203,46 @@ class TestBaseDL(unittest.TestCase):
         dummy_clf = DummyDetector()
         dummy_clf.fit(self.X_train, self.y_train)
         self.assertEqual(dummy_clf.decision_scores_.all(), zero_scores.all())
+
+    def test_training_history_and_refit(self):
+        from unittest.mock import patch
+
+        clf = DummyDetector(epoch_num=2, verbose=0)
+        clf.batch_size = 2
+        X = self.X_train[:4]
+
+        self.assertFalse(hasattr(clf, 'history_'))
+
+        with patch.object(
+            clf, 'training_forward',
+            side_effect=[2.0, 4.0, 6.0, 8.0]
+        ):
+            clf.fit(X)
+
+        self.assertEqual(clf.history_['loss'], [3.0, 7.0])
+
+        with patch.object(
+            clf, 'training_forward',
+            side_effect=[10.0, 12.0, 14.0, 16.0]
+        ):
+            clf.fit(X)
+
+        self.assertEqual(clf.history_['loss'], [11.0, 15.0])
+
+    def test_multiple_loss_history(self):
+        from unittest.mock import patch
+
+        clf = DummyDetector2(epoch_num=1, verbose=0)
+        clf.batch_size = 2
+        X = self.X_train[:4]
+
+        with patch.object(
+            clf, 'training_forward',
+            side_effect=[(2.0, 4.0), (4.0, 8.0)]
+        ):
+            clf.fit(X)
+
+        self.assertEqual(clf.history_['loss'], [[3.0, 6.0]])
 
     def test_save_load(self):
         zero_scores = np.zeros(self.n_train)

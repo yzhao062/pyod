@@ -195,14 +195,25 @@ class SOS(BaseDetector):
             # Evaluate whether the perplexity is within tolerance
             Hdiff = H - logU
             tries = 0
+            last_finite = None
             while (np.isnan(Hdiff) or np.abs(
                     Hdiff) > self.eps) and tries < 5000:
+                # A non-NaN entropy means the current row is usable; keep it
+                # in case a later step underflows or overflows
+                if not np.isnan(Hdiff):
+                    last_finite = thisA
                 if np.isnan(Hdiff):
                     beta[i] = beta[i] / 10.0
                 # If not, increase or decrease precision
                 elif Hdiff > 0:
                     betamin = beta[i].copy()
                     if betamax == np.inf or betamax == -np.inf:
+                        # Stop before beta overflows when the perplexity
+                        # cannot be reached (e.g. more exact-zero neighbors
+                        # than the perplexity allows); thisA still holds the
+                        # row of the current, finite beta.
+                        if beta[i, 0] > np.finfo(float).max / 2:
+                            break
                         beta[i] = beta[i] * 2.0
                     else:
                         beta[i] = (beta[i] + betamax) / 2.0
@@ -216,6 +227,14 @@ class SOS(BaseDetector):
                 (H, thisA) = _get_perplexity(Di, beta[i])
                 Hdiff = H - logU
                 tries += 1
+
+            # Fallback if the loop ended with an underflowed or non-finite row
+            # (e.g. equidistant nonzero neighbors preventing target perplexity)
+            if not np.isfinite(thisA).all() or thisA.sum() <= 0:
+                if last_finite is not None:
+                    thisA = last_finite
+                elif Di.size > 0:
+                    thisA = (Di == Di.min()).astype(float)
 
             # Set the final row of A
             A[i, np.concatenate((np.r_[0:i], np.r_[i + 1:n]))] = thisA

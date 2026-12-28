@@ -199,6 +199,11 @@ class VAE(BaseDeepLearningDetector):
     criterion : python function
         The loss function used to train the model.
 
+    history_ : dict
+        Training history containing 'loss', with one value per training
+        epoch: the mean of the mini-batch losses in that epoch. Reset on
+        every call to fit.
+
     decision_scores_ : numpy array of shape (n_samples,)
         The outlier scores of the training data.
         The higher, the more abnormal. Outliers tend to have higher
