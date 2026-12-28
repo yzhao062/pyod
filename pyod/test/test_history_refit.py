@@ -10,6 +10,7 @@ import numpy as np
 import pytest
 
 from pyod.models.ae1svm import AE1SVM
+from pyod.models.deep_sad import DeepSAD
 from pyod.models.deep_svdd import DeepSVDD
 from pyod.models.devnet import DevNet
 from pyod.models.lunar import LUNAR
@@ -26,6 +27,7 @@ _TS = np.random.RandomState(0).normal(size=(120, 2))
     "factory, fit_args",
     [
         (lambda: AE1SVM(epochs=2), (_X,)),
+        (lambda: DeepSAD(n_features=3, epochs=2, verbose=0), (_X, _Y)),
         (lambda: DeepSVDD(n_features=3, epochs=2, verbose=0), (_X,)),
         (lambda: DevNet(epochs=2, batch_size=32), (_X, _Y)),
         (lambda: LUNAR(n_epochs=2, verbose=0), (_X,)),

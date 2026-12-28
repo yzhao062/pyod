@@ -478,6 +478,8 @@ class TestDeepSAD(unittest.TestCase):
         message = mock_print.call_args[0][0]
         self.assertAlmostEqual(float(message.split('Loss: ')[1]), expected,
                                places=5)
+        assert_equal(len(clf.history_['loss']), 1)
+        self.assertAlmostEqual(clf.history_['loss'][0], expected, places=5)
 
     def test_single_hidden_layer(self):
         # hidden_neurons=[k] is one bias-free linear layer straight into

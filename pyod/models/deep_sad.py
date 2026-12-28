@@ -245,6 +245,12 @@ class DeepSAD(BaseDetector):
 
     Attributes
     ----------
+    history_ : dict
+        Training history containing 'loss', with one value per training
+        epoch. Each value is the mean Deep SAD loss per training sample in
+        that epoch (the same quantity the verbose log prints as ``Loss``);
+        the validation split is not included. Reset on every call to fit.
+
     decision_scores_ : numpy array of shape (n_samples,)
         The outlier scores of the training data.
         The higher, the more abnormal. Outliers tend to have higher
@@ -490,6 +496,7 @@ class DeepSAD(BaseDetector):
 
         best_loss = float('inf')
         best_model_dict = None
+        self.history_ = {'loss': []}
 
         optimizer = optimizer_dict[self.optimizer](
             self.model_.parameters(), lr=self.learning_rate,
@@ -505,6 +512,7 @@ class DeepSAD(BaseDetector):
                 optimizer.step()
                 epoch_loss += loss.item() * len(batch_x)
             epoch_loss /= len(dataset)
+            self.history_['loss'].append(epoch_loss)
             if X_val is not None:
                 self.model_.eval()
                 with torch.no_grad():
