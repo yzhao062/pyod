@@ -100,7 +100,7 @@ class InnerDeepSAD(nn.Module):
             out = self.model(X_norm)
         c = torch.mean(out, dim=0)
         c[(torch.abs(c) < eps) & (c < 0)] = -eps
-        c[(torch.abs(c) < eps) & (c > 0)] = eps
+        c[(torch.abs(c) < eps) & (c >= 0)] = eps
         return c
 
     def _build_model(self):

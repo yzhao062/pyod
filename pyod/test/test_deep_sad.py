@@ -191,6 +191,15 @@ class TestDeepSAD(unittest.TestCase):
             with assert_raises(ValueError):
                 clf.fit(self.X_train)
 
+    def test_exactly_zero_inferred_center_is_moved_off_zero(self):
+        # Mirrored samples cancel in a single bias-free linear layer, so the
+        # mean of the first forward pass is exactly zero for any weights.
+        clf = DeepSAD(n_features=1, hidden_neurons=[1], validation_size=0,
+                      epochs=2, verbose=0, random_state=0)
+        clf.fit(np.array([[-1.0], [1.0]]), np.array([0, 1]))
+        assert torch.equal(clf.c_, torch.tensor([0.1]))
+        assert np.isfinite(clf.decision_scores_).all()
+
     def test_scalar_center_is_expanded(self):
         clf = DeepSAD(n_features=self.n_features, c=1.0, epochs=2,
                       hidden_neurons=[64, 32], verbose=0,
