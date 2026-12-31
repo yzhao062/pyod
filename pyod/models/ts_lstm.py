@@ -49,6 +49,11 @@ class LSTMAD(BaseDetector):
 
     Attributes
     ----------
+    history_ : dict
+        Training history containing 'loss', with one value per training
+        epoch. Each value is the mean of the mini-batch losses in that
+        epoch. Reset on every call to fit.
+
     decision_scores_ : numpy array of shape (n_timestamps,)
         Outlier scores of the training data. Higher is more abnormal.
         First ``window_size`` timestamps are filled with ``threshold_``
@@ -155,8 +160,10 @@ class LSTMAD(BaseDetector):
         dataset = TensorDataset(X_tensor, y_tensor)
         loader = DataLoader(dataset, batch_size=self.batch_size, shuffle=True)
 
+        self.history_ = {'loss': []}
         model.train()
         for _ in range(self.epochs):
+            overall_loss = []
             for batch_x, batch_y in loader:
                 batch_x = batch_x.to(device)
                 batch_y = batch_y.to(device)
@@ -165,6 +172,8 @@ class LSTMAD(BaseDetector):
                 optimizer.zero_grad()
                 loss.backward()
                 optimizer.step()
+                overall_loss.append(loss.item())
+            self.history_['loss'].append(float(np.mean(overall_loss)))
 
         model.eval()
         return model

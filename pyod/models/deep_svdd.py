@@ -241,6 +241,13 @@ class DeepSVDD(BaseDetector):
 
         Attributes
         ----------
+        history_ : dict
+            Training history containing 'loss', with one value per training
+            epoch. Each value is the sum of the mini-batch losses in that
+            epoch (the same quantity the verbose log prints), so its scale
+            grows with the number of mini-batches. Reset on every call to
+            fit.
+
         decision_scores_ : numpy array of shape (n_samples,)
             The outlier scores of the training data.
             The higher, the more abnormal. Outliers tend to have higher
@@ -317,6 +324,7 @@ class DeepSVDD(BaseDetector):
         # validate inputs X and y (optional)
         X = check_array(X)
         self._set_n_classes(y)
+        self.history_ = {'loss': []}
 
         if self.validation_size != 0.1:
             warnings.warn(
@@ -421,6 +429,7 @@ class DeepSVDD(BaseDetector):
                 loss.backward()
                 optimizer.step()
                 epoch_loss += loss.item()
+            self.history_['loss'].append(epoch_loss)
             # keep the best performing model across epochs (epoch_loss is the
             # accumulated loss over the whole epoch, so this must run after
             # the batch loop, not inside it)

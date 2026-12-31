@@ -10,12 +10,10 @@ from sklearn.utils import check_array, check_random_state
 from sklearn.utils.validation import check_is_fitted
 
 from .base import BaseDetector
-from ..utils.utility import _get_sklearn_version
 
-sklearn_version = _get_sklearn_version()
-if sklearn_version[:3] >= '1.3':
+try:
     from sklearn.metrics import DistanceMetric
-else:
+except ImportError:  # scikit-learn < 1.0
     from sklearn.neighbors import DistanceMetric
 
 
