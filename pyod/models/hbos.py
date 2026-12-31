@@ -228,14 +228,9 @@ def _calculate_outlier_scores_auto(X, bin_edges, hist, alpha,
 
     for i in range(n_features):
 
-        # Find the indices of the bins to which each value belongs.
-        # See documentation for np.digitize since it is tricky
-        # >>> x = np.array([0.2, 6.4, 3.0, 1.6, -1, 100, 10])
-        # >>> bins = np.array([0.0, 1.0, 2.5, 4.0, 10.0])
-        # >>> np.digitize(x, bins, right=True)
-        # array([1, 4, 3, 2, 0, 5, 4], dtype=int64)
-
-        bin_inds = np.digitize(X[:, i], bin_edges[i], right=True)
+        # Match np.histogram's left-closed bins. The final edge is included
+        # in the last bin by the upper-bound tolerance handling below.
+        bin_inds = np.digitize(X[:, i], bin_edges[i], right=False)
 
         # Calculate the outlying scores on dimension i
         # Add a regularizer for preventing overflow
@@ -317,14 +312,9 @@ def _calculate_outlier_scores(X, bin_edges, hist, n_bins, alpha,
 
     for i in range(n_features):
 
-        # Find the indices of the bins to which each value belongs.
-        # See documentation for np.digitize since it is tricky
-        # >>> x = np.array([0.2, 6.4, 3.0, 1.6, -1, 100, 10])
-        # >>> bins = np.array([0.0, 1.0, 2.5, 4.0, 10.0])
-        # >>> np.digitize(x, bins, right=True)
-        # array([1, 4, 3, 2, 0, 5, 4], dtype=int64)
-
-        bin_inds = np.digitize(X[:, i], bin_edges[:, i], right=True)
+        # Match np.histogram's left-closed bins. The final edge is included
+        # in the last bin by the upper-bound tolerance handling below.
+        bin_inds = np.digitize(X[:, i], bin_edges[:, i], right=False)
 
         # Calculate the outlying scores on dimension i
         # Add a regularizer for preventing overflow

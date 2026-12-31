@@ -144,6 +144,34 @@ class TestHBOS(unittest.TestCase):
     def test_model_clone(self):
         clone_clf = clone(self.clf)
 
+    def test_histogram_edges_use_numpy_bin_convention(self):
+        X = np.array([[0.], [0.], [0.], [0.], [0.], [0.],
+                      [1.], [2.5], [3.]])
+        clf = HBOS(n_bins=3, alpha=0.1, contamination=0.2).fit(X)
+
+        # Internal edges belong to the bin on their right in np.histogram.
+        expected = -np.log2(np.array([6 / 9] * 6 +
+                                    [1 / 9, 2 / 9, 2 / 9]) + clf.alpha)
+        assert_allclose(clf.decision_scores_, expected)
+        assert_allclose(clf.decision_function(X), expected)
+        assert_equal(clf.labels_, np.array([0] * 6 + [1, 0, 0]))
+
+    def test_fixed_and_auto_histogram_edge_scores(self):
+        X = np.array([0.] * 60 + [1., 2.5, 3.]).reshape(-1, 1)
+        for n_bins in (3, 'auto'):
+            with self.subTest(n_bins=n_bins):
+                clf = HBOS(n_bins=n_bins).fit(X)
+                if n_bins == 'auto':
+                    hist, edges = clf.hist_[0], clf.bin_edges_[0]
+                else:
+                    hist, edges = clf.hist_[:, 0], clf.bin_edges_[:, 0]
+                self.assertGreater(len(hist), 1)
+                # The first and internal edges open a bin; the final edge
+                # closes the last bin, as in np.histogram.
+                expected = -np.log2(np.r_[hist, hist[-1]] + clf.alpha)
+                assert_allclose(clf.decision_function(edges.reshape(-1, 1)),
+                                expected)
+
     def tearDown(self):
         pass
 
