@@ -279,6 +279,16 @@ class TestSOS(unittest.TestCase):
             assert_allclose(clf.decision_scores_, expected)
             assert_allclose(clf.decision_function(X.astype(dtype)), expected)
 
+    def test_metric_none_uint8_distance_matrix(self):
+        X = np.random.RandomState(42).randint(0, 50, (30, 3))
+        diff = X[:, None, :] - X[None, :, :]
+        D = np.clip(np.rint(np.sqrt(np.sum(diff ** 2, axis=-1))), 0, 255).astype(np.uint8)
+        np.fill_diagonal(D, 0)
+        expected = SOS(metric='none').fit(D.astype(np.float64)).decision_scores_
+        clf = SOS(metric='none').fit(D)
+        assert_allclose(clf.decision_scores_, expected)
+        assert_allclose(clf.decision_function(D), expected)
+
     def tearDown(self):
         pass
 

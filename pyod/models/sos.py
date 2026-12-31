@@ -138,6 +138,11 @@ class SOS(BaseDetector):
         """
 
         (n, d) = X.shape
+        # Cast non-floating inputs before metric dispatch: unsigned integers
+        # wrap under unary negation in _get_perplexity (metric='none'), and
+        # narrow integers overflow in squared Euclidean distances.
+        if X.dtype.kind in 'biu':
+            X = X.astype(np.float64)
         metric = self.metric.lower()
         if metric == 'none':
             if n != d:
@@ -147,9 +152,6 @@ class SOS(BaseDetector):
             else:
                 D = X
         elif metric == 'euclidean':
-            # Squares and dot products overflow in narrow integer types.
-            if X.dtype.kind in 'biu':
-                X = X.astype(np.float64)
             sumX = np.sum(np.square(X), 1)
 
             # np.abs protects against extremely small negative values
