@@ -423,7 +423,8 @@
     "paper": {"id": "fastlof", "short": "Goldstein, ICPR 2012"},
     "default_params": {"contamination": 0.1, "n_neighbors": 20, "threshold": 1.1, "algorithm": "auto"},
     "preprocessing_mode": "external",
-    "requires": []
+    "requires": [],
+    "version_added": "unreleased"
   },
   "LOF": {
     "class_path": "pyod.models.lof.LOF",

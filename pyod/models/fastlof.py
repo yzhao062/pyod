@@ -139,9 +139,12 @@ class FastLOF(BaseDetector):
     scores. It divides the dataset into chunks and computes nearest neighbors
     incrementally. With a positive ``threshold``, points whose current LOF
     marks them as clear inliers are pruned, which can make FastLOF faster than
-    exact LOF on large datasets at the cost of approximate scores for the
-    pruned points. With ``threshold=0`` no point is pruned and the scores
-    equal exact LOF.
+    exact LOF on large datasets. Pruning can make the scores approximate,
+    also for points that are not pruned, because they use the densities of
+    pruned neighbors. With ``threshold=0`` no point is pruned and the scores
+    equal exact LOF up to rounding, except where neighbors are equally
+    distant: the order in which points are visited then decides which of
+    them is kept.
     See :cite:`breunig2000lof,goldstein2012fastlof` for details.
 
     Parameters
@@ -194,9 +197,13 @@ class FastLOF(BaseDetector):
         LOF threshold for considering points as potential outliers during
         iterative refinement. Points with LOF > threshold are processed
         in subsequent iterations. ``threshold=0`` disables pruning and gives
-        exact LOF scores. Any positive value, including the default, gives an
-        approximation: pruned points remain neighbor candidates, but their
-        neighborhoods and scores are approximate.
+        exact LOF scores, except where neighbors are equally distant. Any
+        positive value, including the default, can make the scores
+        approximate: pruned points remain neighbor candidates, but their own
+        neighborhoods are no longer refined. ``threshold_`` is set on these
+        training scores, so pruning can also lower the share of new samples
+        that ``predict`` flags. Even without pruning, that share varies with
+        the data.
 
     Attributes
     ----------
