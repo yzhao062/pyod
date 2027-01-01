@@ -51,7 +51,10 @@ class MO_GAAL(BaseDetector):
         The number of sub generators.
 
     stop_epochs : int, optional (default=20)
-        The number of epochs of training. The number of total epochs equals to three times of stop_epochs.
+        The generator stops training after about this many epochs, and the
+        discriminator trains for three times as many. In the paper this
+        value is set for each dataset, at the point where the generator loss
+        stops falling quickly. ``history_`` holds this loss.
 
     lr_d : float, optional (default=0.01)
         The learn rate of the discriminator.
@@ -230,16 +233,15 @@ class MO_GAAL(BaseDetector):
                     names['T' + str(i)] = np.percentile(pred_scores,
                                                         i / self.k * 100)
                     names['trick' + str(i)] = torch.tensor(
-                        [float(names['T' + str(i)])] * names[
-                            'noise' + str(i)].size(0),
+                        [float(names['T' + str(i)])] * batch_size,
                         device=self.device).unsqueeze(1)
 
-                # Train generators
+                # Train generators, each on a full batch of new noise
+                noise = torch.rand(batch_size, latent_size, device=self.device)
                 if stop == 0:
                     for i in range(self.k):
                         names['optimizer_g' + str(i)].zero_grad()
-                        fake_data = names['sub_generator' + str(i)](
-                            names['noise' + str(i)])
+                        fake_data = names['sub_generator' + str(i)](noise)
                         fake_outputs = self.discriminator(fake_data)
                         generator_loss = criterion(fake_outputs,
                                                    names['trick' + str(i)])
@@ -252,8 +254,7 @@ class MO_GAAL(BaseDetector):
                 else:
                     for i in range(self.k):
                         with torch.no_grad():
-                            fake_data = names['sub_generator' + str(i)](
-                                names['noise' + str(i)])
+                            fake_data = names['sub_generator' + str(i)](noise)
                             fake_outputs = self.discriminator(fake_data)
                             generator_loss = criterion(fake_outputs,
                                                        names['trick' + str(i)])

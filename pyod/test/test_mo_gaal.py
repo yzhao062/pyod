@@ -4,6 +4,7 @@
 import os
 import sys
 import unittest
+from unittest import mock
 
 import numpy as np
 import torch
@@ -12,12 +13,14 @@ from numpy.testing import assert_allclose
 from numpy.testing import assert_equal
 from numpy.testing import assert_raises
 from sklearn.base import clone
+from sklearn.metrics import roc_auc_score
 
 # temporary solution for relative imports in case pyod is not installed
 # if pyod is installed, no need to use the following line
 sys.path.append(
     os.path.abspath(os.path.join(os.path.dirname("__file__"), '..')))
 
+from pyod.models.gaal_base import create_discriminator, create_generator
 from pyod.models.mo_gaal import MO_GAAL
 from pyod.utils.data import generate_data
 
@@ -199,6 +202,50 @@ class TestMO_GAALScores(unittest.TestCase):
                 device=next(clf.discriminator.parameters()).device))
         assert_allclose(clf.decision_scores_,
                         1 - output.cpu().numpy().ravel(), rtol=1e-6)
+
+    def test_scattered_outliers_score_higher(self):
+        # a concentrated cluster, with outliers spread evenly over [0, 1]
+        rng = np.random.RandomState(42)
+        X = np.vstack([rng.normal(0.5, 0.05, (1900, 10)),
+                       rng.uniform(0, 1, (100, 10))])
+        y = np.r_[np.zeros(1900), np.ones(100)]
+        assert roc_auc_score(y, self.fit(X).decision_scores_) > 0.7
+
+    def test_initial_networks(self):
+        generator = create_generator(3)
+        noise = torch.rand(50, 3)
+        assert_allclose(generator(noise).detach().numpy(), noise.numpy())
+
+        torch.manual_seed(0)
+        discriminator = create_discriminator(100, 10000)
+        for layer in (discriminator.layer1, discriminator.layer2):
+            assert_equal(layer.bias.detach().numpy(), 0)
+            assert layer.weight.abs().max() <= 0.2  # two standard deviations
+        # 0.88 is the spread of a normal distribution cut at two deviations
+        assert_allclose(discriminator.layer1.weight.std().item(), 0.088,
+                        rtol=0.05)
+
+    def test_every_generator_trains_on_a_full_batch_of_new_noise(self):
+        inputs = []
+
+        def create(latent_size):
+            generator = create_generator(latent_size)
+            generator.register_forward_pre_hook(
+                lambda module, args: inputs.append(args[0]))
+            return generator
+
+        # 40 rows are too few to split the noise among ten generators
+        with mock.patch('pyod.models.mo_gaal.create_generator', create):
+            clf = self.fit(self.X[:40], stop_epochs=2)
+
+        split, training = inputs[:10], inputs[10:20]
+        assert_equal(sum(len(noise) for noise in split), 40)
+        for noise in training:
+            assert torch.equal(noise, training[0])
+        assert_equal(training[0].shape, (40, 2))
+        assert not torch.equal(training[0], torch.cat(split))
+        for losses in clf.history_.values():
+            assert np.isfinite(losses).all()
 
 
 if __name__ == '__main__':

@@ -32,8 +32,10 @@ class Generator(nn.Module):
         super(Generator, self).__init__()
         self.layer1 = nn.Linear(latent_size, latent_size)
         self.layer2 = nn.Linear(latent_size, latent_size)
-        nn.init.eye_(self.layer1.weight)
-        nn.init.eye_(self.layer2.weight)
+        # The generated points start as the noise itself, so no random bias
+        for layer in (self.layer1, self.layer2):
+            nn.init.eye_(layer.weight)
+            nn.init.zeros_(layer.bias)
 
     def forward(self, x):
         x = F.relu(self.layer1(x))
@@ -46,10 +48,12 @@ class Discriminator(nn.Module):
         super(Discriminator, self).__init__()
         self.layer1 = nn.Linear(latent_size, math.ceil(math.sqrt(data_size)))
         self.layer2 = nn.Linear(math.ceil(math.sqrt(data_size)), 1)
-        nn.init.kaiming_normal_(self.layer1.weight, mode='fan_in',
-                                nonlinearity='relu')
-        nn.init.kaiming_normal_(self.layer2.weight, mode='fan_in',
-                                nonlinearity='sigmoid')
+        # Variance scaling, as in the authors' code
+        for layer in (self.layer1, self.layer2):
+            std = 1 / math.sqrt(layer.in_features)
+            nn.init.trunc_normal_(layer.weight, std=std, a=-2 * std,
+                                  b=2 * std)
+            nn.init.zeros_(layer.bias)
 
     def forward(self, x):
         x = F.relu(self.layer1(x))
@@ -77,8 +81,12 @@ class SO_GAAL(BaseDetector):
         define the threshold on the decision function.
 
     stop_epochs : int, optional (default=20)
-        The number of epochs of training. The number of total epochs equals to
-         three times of stop_epochs.
+        The generator stops training after about this many epochs, and the
+        discriminator trains for three times as many. In the paper this
+        value is set for each dataset, at the point where the generator loss
+        stops falling quickly. ``history_`` holds this loss. Training longer
+        can lower the accuracy, because a single generator may collapse onto
+        part of the data.
 
     lr_d : float, optional (default=0.01)
         The learn rate of the discriminator.
@@ -192,7 +200,7 @@ class SO_GAAL(BaseDetector):
                 d_loss_real = criterion(outputs_real, real_labels)
                 d_loss_fake = criterion(outputs_fake, fake_labels)
 
-                d_loss = d_loss_real + d_loss_fake
+                d_loss = (d_loss_real + d_loss_fake) / 2
 
                 optimizer_d.zero_grad()
                 d_loss.backward()
