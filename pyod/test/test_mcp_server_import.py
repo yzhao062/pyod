@@ -7,8 +7,13 @@ have the optional ``mcp`` extra. The v3.0.0 implementation called
 missing, which made ``import pyod.mcp_server`` kill any parent
 process that tried to probe MCP availability.
 """
+import gzip
+import os
 import subprocess
 import sys
+from unittest import mock
+
+import pytest
 
 
 def test_mcp_server_imports_without_mcp_extra():
@@ -297,3 +302,44 @@ def test_explain_findings_malformed_arrays_returns_error():
     })
     out = json.loads(m.explain_findings(bad))
     assert 'error' in out
+
+
+@pytest.mark.parametrize('ext', ['csv', 'npy', 'npz', 'json', 'mat'])
+def test_load_data_does_not_open_urls(ext, tmp_path, monkeypatch):
+    import pyod.mcp_server as m
+    monkeypatch.chdir(tmp_path)
+    with mock.patch('urllib.request.urlopen') as urlopen:
+        with pytest.raises(OSError):
+            m._load_data('http://localhost/data.' + ext)
+    urlopen.assert_not_called()
+
+
+def test_load_data_reads_csv(tmp_path):
+    import numpy as np
+    import pyod.mcp_server as m
+    path = tmp_path / 'data.csv'
+    path.write_text('a,b,label\n1,2.5,0\n3,,1\n')
+    np.testing.assert_array_equal(
+        m._load_data(str(path)), [[1, 2.5], [3, np.nan]])
+
+
+def test_load_data_finds_compressed_csv(tmp_path):
+    import numpy as np
+    import pyod.mcp_server as m
+    with gzip.open(tmp_path / 'data.csv.gz', 'wt') as f:
+        f.write('a,b,label\n1,2,0\n3,4,1\n')
+    np.testing.assert_array_equal(
+        m._load_data(str(tmp_path / 'data.csv')), [[1, 2], [3, 4]])
+
+
+@pytest.mark.skipif(os.name == 'nt', reason='needs a symbolic link')
+def test_load_data_follows_link_before_parent(tmp_path, monkeypatch):
+    import numpy as np
+    import pyod.mcp_server as m
+    (tmp_path / 'real' / 'child').mkdir(parents=True)
+    (tmp_path / 'link').symlink_to(tmp_path / 'real' / 'child')
+    (tmp_path / 'real' / 'data.csv').write_text('a,label\n1,0\n2,0\n')
+    (tmp_path / 'data.csv').write_text('a,label\n8,0\n9,0\n')
+    monkeypatch.chdir(tmp_path)
+    np.testing.assert_array_equal(
+        m._load_data('link/../data.csv'), [[1], [2]])

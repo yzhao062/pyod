@@ -71,7 +71,7 @@ PyOD 3 is the most comprehensive Python library for anomaly detection. Four pill
 ===========================  ========================================================================================
 Pillar                       What it means
 ===========================  ========================================================================================
-Multi-Modal                  61 detectors across **tabular, time series, graph, text, image, and audio** data, one API
+Multi-Modal                  63 detectors across **tabular, time series, graph, text, image, and audio** data, one API
 Full Lifecycle               From raw data to explained anomalies and next-step guidance in a single call
 Agentic                      ``od-expert`` turns natural-language requests into ADEngine workflows; MCP exposes structured tools for other agents
 Most Used                    65+ million downloads; benchmark-backed routing (ADBench, TSB-AD, BOND, NLP-ADBench)
@@ -371,6 +371,11 @@ PyOD is organized into two functional groups: **(i) Detection Algorithms**, with
      - 2000
      - [#Breunig2000LOF]_
    * - Proximity-Based
+     - FastLOF
+     - Fast Local Outlier Factor, chunked LOF with optional pruning (`example <https://github.com/yzhao062/pyod/blob/development/examples/fastlof_example.py>`__)
+     - 2012
+     - [#Goldstein2012FastLOF]_
+   * - Proximity-Based
      - COF
      - Connectivity-Based Outlier Factor (`example <https://github.com/yzhao062/pyod/blob/development/examples/cof_example.py>`__)
      - 2002
@@ -495,6 +500,11 @@ PyOD is organized into two functional groups: **(i) Detection Algorithms**, with
      - Deep One-Class Classification (`example <https://github.com/yzhao062/pyod/blob/development/examples/deepsvdd_example.py>`__)
      - 2018
      - [#Ruff2018Deep]_
+   * - Neural Networks
+     - DeepSAD
+     - Deep Semi-Supervised Anomaly Detection (`example <https://github.com/yzhao062/pyod/blob/development/examples/deep_sad_example.py>`__)
+     - 2020
+     - [#Ruff2020Deep]_
    * - Neural Networks
      - AnoGAN
      - Anomaly Detection with Generative Adversarial Networks
@@ -848,6 +858,8 @@ Reference
 
 .. [#Fang2001Wrap] Fang, K.T. and Ma, C.X., 2001. Wrap-around L2-discrepancy of random sampling, Latin hypercube and uniform designs. Journal of complexity, 17(4), pp.608-624.
 
+.. [#Goldstein2012FastLOF] Goldstein, M., 2012. FastLOF: An expectation-maximization based local outlier detection algorithm. In *Proceedings of the 21st International Conference on Pattern Recognition (ICPR)*\ , pp.2282-2285.
+
 .. [#Goldstein2012Histogram] Goldstein, M. and Dengel, A., 2012. Histogram-based outlier score (hbos): A fast unsupervised anomaly detection algorithm. In *KI-2012: Poster and Demo Track*\ , pp.59-63.
 
 .. [#Goodge2022Lunar] Goodge, A., Hooi, B., Ng, S.K. and Ng, W.S., 2022, June. Lunar: Unifying local outlier detection methods via graph neural networks. In Proceedings of the AAAI Conference on Artificial Intelligence.
@@ -905,6 +917,8 @@ Reference
 .. [#Rousseeuw1999A] Rousseeuw, P.J. and Driessen, K.V., 1999. A fast algorithm for the minimum covariance determinant estimator. *Technometrics*\ , 41(3), pp.212-223.
 
 .. [#Ruff2018Deep] Ruff, L., Vandermeulen, R., Goernitz, N., Deecke, L., Siddiqui, S.A., Binder, A., Müller, E. and Kloft, M., 2018, July. Deep one-class classification. In *International conference on machine learning* (pp. 4393-4402). PMLR.
+
+.. [#Ruff2020Deep] Ruff, L., Vandermeulen, R.A., Görnitz, N., Binder, A., Müller, E., Müller, K.R. and Kloft, M., 2020. Deep semi-supervised anomaly detection. In *International Conference on Learning Representations (ICLR)*.
 
 .. [#Schlegl2017Unsupervised] Schlegl, T., Seeböck, P., Waldstein, S.M., Schmidt-Erfurth, U. and Langs, G., 2017, June. Unsupervised anomaly detection with generative adversarial networks to guide marker discovery. In International conference on information processing in medical imaging (pp. 146-157). Springer, Cham.
 

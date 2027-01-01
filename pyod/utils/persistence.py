@@ -214,10 +214,12 @@ def load(
         element is ``None``.
     trusted : bool, default False
         Required acknowledgement that the artifact comes from a trusted
-        source. When False, ``load()`` raises before invoking
-        ``joblib.load`` so a malicious pickle cannot execute code before
-        validation. Set to True only for artifacts produced by a trusted
-        training pipeline, model registry, or other trusted source.
+        source. For any value other than the boolean ``True``, including
+        truthy ones such as ``'false'`` or ``1``, ``load()`` raises
+        ``ValueError`` before invoking ``joblib.load`` so a malicious
+        pickle cannot execute code before validation. Set to True only
+        for artifacts produced by a trusted training pipeline, model
+        registry, or other trusted source.
 
     Returns
     -------
@@ -232,7 +234,7 @@ def load(
         legacy artifacts, untrusted artifact sources, or after a
         successful compat repair under strict mode.
     """
-    if not trusted:
+    if trusted is not True:
         raise ValueError(
             "load(): refusing to deserialize an untrusted pickle/joblib "
             "artifact. Pass trusted=True only for artifacts from a "
@@ -440,11 +442,13 @@ def compat_load(
         mirror joblib's: None, 'r', 'r+', 'w+', 'c'.
     trusted : bool, default False
         Required acknowledgement that the artifact comes from a trusted
-        source. When False, ``compat_load()`` raises before opening or
-        deserializing the file, mirroring ``load()``. The Tree-dtype
-        realignment is a compatibility shim, not a security sandbox, so
-        it cannot make an untrusted pickle safe. Set True only for
-        artifacts from a trusted source.
+        source. For any value other than the boolean ``True``, including
+        truthy ones such as ``'false'`` or ``1``, ``compat_load()``
+        raises ``ValueError`` before opening or deserializing the file,
+        mirroring ``load()``. The Tree-dtype realignment is a
+        compatibility shim, not a security sandbox, so it cannot make an
+        untrusted pickle safe. Set True only for artifacts from a
+        trusted source.
 
     Returns
     -------
@@ -453,7 +457,7 @@ def compat_load(
         legacy raw saves; an envelope dict for Phase 2 saves). Callers
         that need envelope unwrapping should use `load()`.
     """
-    if not trusted:
+    if trusted is not True:
         raise ValueError(
             "compat_load(): refusing to deserialize an untrusted "
             "pickle/joblib artifact. Pass trusted=True only for "

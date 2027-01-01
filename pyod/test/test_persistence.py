@@ -287,6 +287,31 @@ class TestCompatLoadCore(unittest.TestCase):
         self.assertFalse(os.path.exists(missing),
                          'guard must reject before the file is touched')
 
+    def test_compat_load_accepts_only_literal_true(self):
+        # Truthy values such as 'false' or 1 are not an acknowledgement.
+        # Calls the real _compat_load (not the trusted test wrapper).
+        marker = self._tmp('marker.txt')
+
+        class Payload:
+            def __reduce__(self):
+                return (_write_marker, (marker, 'executed'))
+
+        path = self._tmp()
+        joblib.dump(Payload(), path)
+
+        for value in ('false', 'True', 1, np.True_):
+            with self.subTest(trusted=value):
+                Path(marker).unlink(missing_ok=True)
+                with self.assertRaises(ValueError) as cm:
+                    _compat_load(path, trusted=value)
+                self.assertIn('trusted', str(cm.exception).lower())
+                self.assertFalse(
+                    os.path.exists(marker),
+                    'refusal must happen before pickle reducers execute')
+
+        _compat_load(path, trusted=True)
+        self.assertTrue(os.path.exists(marker))
+
     # ------------------------------------------------------------
     # Realignment on synthetic aged pickles
     # ------------------------------------------------------------
@@ -643,6 +668,34 @@ class TestLoadTrustBoundary(unittest.TestCase):
         self.assertFalse(
             os.path.exists(marker),
             'untrusted load must fail before pickle reducers execute')
+
+    def test_load_accepts_only_literal_true(self):
+        # Truthy values such as 'false' or 1 are not an acknowledgement.
+        # Calls the real _load (not the trusted test wrapper).
+        marker = self._tmp('marker.txt')
+
+        class Payload:
+            def __reduce__(self):
+                return (_write_marker, (marker, 'executed'))
+
+        path = self._tmp()
+        joblib.dump({
+            '_pyod_persistence_version': _CURRENT_PERSISTENCE_VERSION,
+            'model': Payload(),
+        }, path)
+
+        for value in ('false', 'True', 1, np.True_):
+            with self.subTest(trusted=value):
+                Path(marker).unlink(missing_ok=True)
+                with self.assertRaises(ValueError) as cm:
+                    _load(path, trusted=value)
+                self.assertIn('trusted', str(cm.exception).lower())
+                self.assertFalse(
+                    os.path.exists(marker),
+                    'refusal must happen before pickle reducers execute')
+
+        _load(path, trusted=True)
+        self.assertTrue(os.path.exists(marker))
 
 
 class TestLoadLegacy(unittest.TestCase):

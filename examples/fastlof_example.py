@@ -1,10 +1,11 @@
 # -*- coding: utf-8 -*-
-"""Example of using Single-Objective Generative Adversarial Active
-Learning (SO_GAAL) for outlier detection
+"""Example of using FastLOF for outlier detection
 """
-# Author: Tiankai Yang <tiankaiy@usc.edu>
+# Author: Alaa Abdelwahab
 # License: BSD 2 clause
 
+from __future__ import division
+from __future__ import print_function
 
 import os
 import sys
@@ -13,28 +14,29 @@ import sys
 # if pyod is installed, no need to use the following line
 sys.path.append(
     os.path.abspath(os.path.join(os.path.dirname("__file__"), '..')))
+sys.path.append('.')
 
-from pyod.models.so_gaal_new import SO_GAAL
+from pyod.models.fastlof import FastLOF
 from pyod.utils.data import generate_data
 from pyod.utils.data import evaluate_print
+from pyod.utils.example import visualize
 
 if __name__ == "__main__":
     contamination = 0.1  # percentage of outliers
-    n_train = 30000  # number of training points
-    n_test = 3000  # number of testing points
-    n_features = 300  # number of features
+    n_train = 200  # number of training points
+    n_test = 100  # number of testing points
 
     # Generate sample data
     X_train, X_test, y_train, y_test = \
         generate_data(n_train=n_train,
                       n_test=n_test,
-                      n_features=n_features,
+                      n_features=2,
                       contamination=contamination,
                       random_state=42)
 
-    # train SO_GAAL detector
-    clf_name = 'SO_GAAL'
-    clf = SO_GAAL(epoch_num=6, contamination=contamination, verbose=2)
+    # train FastLOF detector
+    clf_name = 'FastLOF'
+    clf = FastLOF(contamination=contamination)
     clf.fit(X_train)
 
     # get the prediction labels and outlier scores of the training data
@@ -50,3 +52,7 @@ if __name__ == "__main__":
     evaluate_print(clf_name, y_train, y_train_scores)
     print("\nOn Test Data:")
     evaluate_print(clf_name, y_test, y_test_scores)
+
+    # visualize the results
+    visualize(clf_name, X_train, y_train, X_test, y_test, y_train_pred,
+              y_test_pred, show_figure=True, save_figure=False)

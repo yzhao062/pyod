@@ -1,29 +1,40 @@
 # -*- coding: utf-8 -*-
 
 """Single-Objective Generative Adversarial Active Learning.
+
+Deprecated: use pyod.models.so_gaal.
+
 Part of the codes are adapted from
 https://github.com/leibinghe/GAAL-based-outlier-detection
 """
 # Author: Sihan Chen <schen976@usc.edu>, Tiankai Yang <tiankaiy@usc.edu>
 # License: BSD 2 clause
 
-import math
+import warnings
 
 try:
     import torch
-    import torch.nn as nn
 except ImportError as e:
     raise ImportError(
         "PyTorch is required for GAAL models. Please install it with "
         "`pip install pyod[torch]` or `pip install torch`."
     ) from e
 
+from sklearn.exceptions import NotFittedError
+from sklearn.preprocessing import MinMaxScaler
+
 from .base_dl import BaseDeepLearningDetector
-from ..utils.torch_utility import LinearBlock, get_optimizer_by_name
+from .gaal_base import Discriminator, Generator
+from ..utils.torch_utility import get_optimizer_by_name
 
 
 class SO_GAAL(BaseDeepLearningDetector):
     """Single-Objective Generative Adversarial Active Learning.
+
+    Deprecated: use :class:`pyod.models.so_gaal.SO_GAAL`, which has the same
+    networks, scaling and loss. Its ``stop_epochs=20`` trains for 60 epochs.
+    It also trains on the last incomplete batch, seeds torch in ``fit`` and
+    uses random numbers in another order, so scores can differ.
 
     SO-GAAL directly generates informative potential outliers to assist the
     classifier in describing a boundary that can separate outliers from normal
@@ -41,17 +52,24 @@ class SO_GAAL(BaseDeepLearningDetector):
         define the threshold on the decision function.
 
     preprocessing : bool, optional (default=True)
-        If True, apply standardization on the data.
+        If True, scale each feature with the minimum and maximum of the
+        training data, which then lies in [0, 1]. The generated points start
+        as uniform noise in the same range. Set it to False if each
+        feature already spans [0, 1].
 
-    epoch_num : int, optional (default=100)
-        The number of epochs of training. Training stops early, after
-        ``epoch_num // 3`` epochs, once the generator has converged.
+    epoch_num : int, optional (default=60)
+        The number of epochs of training. The generator stops training after
+        about ``epoch_num // 3`` of them. In the paper this point is set for
+        each dataset, where the generator loss stops falling quickly.
+        ``history_`` holds this loss. Training longer can lower the accuracy,
+        because the generator may collapse onto part of the data.
 
     criterion_name : str, optional (default='bce')
         Name of the loss used to train the discriminator.
 
     device : str, torch.device or None, optional (default=None)
-        Device used for computation. If None, use the PyTorch default device.
+        The device of the networks. If None, use CUDA if it is available,
+        otherwise the CPU.
 
     random_state : int, optional (default=42)
         Random seed used to make the results reproducible.
@@ -82,9 +100,9 @@ class SO_GAAL(BaseDeepLearningDetector):
     Attributes
     ----------
     decision_scores_ : numpy array of shape (n_samples,)
-        The outlier scores of the training data.
-        The higher, the more abnormal. Outliers tend to have higher
-        scores. This value is available once the detector is fitted.
+        The outlier scores of the training data, 1 - D(x), where D is the
+        output of the discriminator. The higher, the more abnormal. This
+        value is available once the detector is fitted.
 
     threshold_ : float
         The threshold is based on ``contamination``. It is the
@@ -106,12 +124,16 @@ class SO_GAAL(BaseDeepLearningDetector):
     """
 
     def __init__(self, contamination=0.1, preprocessing=True,
-                 epoch_num=100,
+                 epoch_num=60,
                  criterion_name='bce',
                  device=None, random_state=42,
                  use_compile=False, compile_mode='default',
                  verbose=1,
                  lr_d=0.01, lr_g=0.0001, momentum=0.9):
+        warnings.warn(
+            'pyod.models.so_gaal_new is deprecated and will be removed in a '
+            'future release. Use SO_GAAL from pyod.models.so_gaal.',
+            FutureWarning, stacklevel=2)
         super(SO_GAAL, self).__init__(contamination=contamination,
                                       preprocessing=preprocessing,
                                       epoch_num=epoch_num,
@@ -125,9 +147,13 @@ class SO_GAAL(BaseDeepLearningDetector):
         self.lr_d = lr_d
         self.lr_g = lr_g
         self.momentum = momentum
-        self.stop_epoch_num = self.epoch_num // 3
-        if self.stop_epoch_num < 1:
-            self.stop_epoch_num = 1
+
+    _scale_eps = 0
+
+    def _shift_and_scale(self, X):
+        # scale to [0, 1], the range of the noise
+        scaler = MinMaxScaler().fit(X.astype('float64'))
+        return scaler.data_min_, 1 / scaler.scale_
 
     def build_model(self):
         self.generator = Generator(self.feature_size)
@@ -136,6 +162,7 @@ class SO_GAAL(BaseDeepLearningDetector):
     def training_prepare(self):
         # decide if the generator training should stop
         self.stop_flag = False
+        self.stop_epoch_num = max(1, self.epoch_num // 3)
 
         self.batch_size = min(500, self.data_num)
 
@@ -157,6 +184,10 @@ class SO_GAAL(BaseDeepLearningDetector):
             print('Model compiled.')
 
     def evaluating_prepare(self):
+        if hasattr(self.discriminator, 'block1'):
+            raise NotFittedError(
+                'This SO_GAAL was fitted by PyOD 3.6.10 or earlier, which '
+                'used a different score. Call fit again before scoring.')
         self.generator.eval()
         self.discriminator.eval()
 
@@ -184,7 +215,7 @@ class SO_GAAL(BaseDeepLearningDetector):
         loss_d_real = self.criterion(real_outputs, real_labels)
         loss_d_fake = self.criterion(fake_outputs, fake_labels)
 
-        loss_d = loss_d_real + loss_d_fake
+        loss_d = (loss_d_real + loss_d_fake) / 2
         loss_d.backward()
         self.optimizer_d.step()
 
@@ -192,7 +223,8 @@ class SO_GAAL(BaseDeepLearningDetector):
         if not self.stop_flag:
             self.optimizer_g.zero_grad()
             trick_labels = torch.ones(batch_data_num, 1, device=self.device)
-            loss_g = self.criterion(self.discriminator(noise), trick_labels)
+            loss_g = self.criterion(self.discriminator(self.generator(noise)),
+                                    trick_labels)
             loss_g.backward()
             self.optimizer_g.step()
         else:
@@ -201,45 +233,11 @@ class SO_GAAL(BaseDeepLearningDetector):
         return loss_d.item(), loss_g.item()
 
     def epoch_update(self):
-        if self.epoch_num >= self.stop_epoch_num:
+        # history_ has one entry for each finished epoch
+        if len(self.history_['loss']) > self.stop_epoch_num:
             self.stop_flag = True
 
     def evaluating_forward(self, batch_data):
         batch_data = batch_data.to(self.device)
         score = self.discriminator(batch_data).cpu().numpy().ravel()
-        return score
-
-
-class Generator(nn.Module):
-    def __init__(self, feature_size):
-        super(Generator, self).__init__()
-        self.block1 = LinearBlock(feature_size, feature_size,
-                                  activation_name='relu', init_type="eye")
-        self.block2 = LinearBlock(feature_size, feature_size,
-                                  activation_name='relu', init_type="eye")
-
-    def forward(self, x):
-        x = self.block1(x)
-        x = self.block2(x)
-        return x
-
-
-class Discriminator(nn.Module):
-    def __init__(self, feature_size, data_num):
-        super(Discriminator, self).__init__()
-        intermidiate_size = math.ceil(math.sqrt(data_num))
-        self.block1 = LinearBlock(feature_size, intermidiate_size,
-                                  activation_name='relu',
-                                  init_type="kaiming_normal",
-                                  init_params={'kaiming_mode': 'fan_in',
-                                               'kaiming_nonlinearity': 'relu'})
-        self.block2 = LinearBlock(intermidiate_size, 1,
-                                  activation_name='sigmoid',
-                                  init_type="kaiming_normal",
-                                  init_params={'kaiming_mode': 'fan_in',
-                                               'kaiming_nonlinearity': 'sigmoid'})
-
-    def forward(self, x):
-        x = self.block1(x)
-        x = self.block2(x)
-        return x
+        return 1 - score

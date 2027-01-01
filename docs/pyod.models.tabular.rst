@@ -105,6 +105,16 @@ pyod.models.copod module
     :show-inheritance:
 
 
+pyod.models.deep\_sad module
+----------------------------
+
+.. automodule:: pyod.models.deep_sad
+    :members:
+    :exclude-members: InnerDeepSAD
+    :undoc-members:
+    :show-inheritance:
+
+
 pyod.models.deep\_svdd module
 -----------------------------
 
@@ -141,6 +151,16 @@ pyod.models.ecod module
 .. automodule:: pyod.models.ecod
     :members:
     :exclude-members: InnerDeepSVDD,
+    :undoc-members:
+    :show-inheritance:
+
+
+pyod.models.fastlof module
+--------------------------
+
+.. automodule:: pyod.models.fastlof
+    :members:
+    :exclude-members: get_params, set_params
     :undoc-members:
     :show-inheritance:
 
