@@ -5,16 +5,21 @@ import os
 import sys
 import unittest
 
+import numpy as np
+import torch
 # noinspection PyProtectedMember
+from numpy.testing import assert_allclose
 from numpy.testing import assert_equal
 from numpy.testing import assert_raises
 from sklearn.base import clone
+from sklearn.exceptions import NotFittedError
+from sklearn.metrics import roc_auc_score
 
 # temporary solution for relative imports in case pyod is not installed
 # if pyod is installed, no need to use the following line
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
-from pyod.models.so_gaal import SO_GAAL
+from pyod.models.so_gaal import Discriminator, Generator, SO_GAAL
 from pyod.utils.data import generate_data
 
 
@@ -148,6 +153,94 @@ class TestSO_GAAL(unittest.TestCase):
 
     def tearDown(self):
         pass
+
+
+class TestSO_GAALScores(unittest.TestCase):
+    def setUp(self):
+        rng = np.random.RandomState(42)
+        self.X = np.vstack([rng.normal(0.5, 0.05, (380, 2)),
+                            rng.uniform(0, 1, (20, 2))])
+
+    def fit(self, X, **kwargs):
+        torch.manual_seed(0)
+        return SO_GAAL(contamination=0.05, **kwargs).fit(X)
+
+    def test_rows_are_flagged_on_unscaled_data(self):
+        clf = self.fit(1000 * self.X - 300)
+        assert_equal(clf.labels_.sum(), 20)
+
+    def test_scores_do_not_depend_on_units(self):
+        # powers of two, so the scaled data is the same
+        original = self.fit(self.X)
+        scaled = self.fit(1024 * self.X)
+        assert_allclose(original.decision_scores_, scaled.decision_scores_,
+                        rtol=1e-6)
+
+    def test_scores_do_not_depend_on_precision(self):
+        X = np.arange(400, dtype='float32').reshape(200, 2)
+        tiny = self.fit(1e-9 * X)
+        assert_allclose(self.fit(1024 * (1e-9 * X)).decision_scores_,
+                        tiny.decision_scores_, rtol=1e-6)
+        large = self.fit((X + 1e8).astype('float64'))
+        assert_allclose(large.decision_function(X + 1e8),
+                        large.decision_scores_, rtol=1e-6)
+
+    def test_decision_function_matches_training_scores(self):
+        for preprocessing in (True, False):
+            clf = self.fit(self.X, preprocessing=preprocessing)
+            assert_allclose(clf.decision_function(self.X),
+                            clf.decision_scores_, rtol=1e-6)
+
+    def test_score_is_one_minus_discriminator(self):
+        clf = self.fit(self.X, preprocessing=False)
+        with torch.no_grad():
+            output = clf.discriminator(torch.tensor(
+                self.X, dtype=torch.float32,
+                device=next(clf.discriminator.parameters()).device))
+        assert_allclose(clf.decision_scores_,
+                        1 - output.cpu().numpy().ravel(), rtol=1e-6)
+
+    def test_model_from_earlier_version(self):
+        clf = self.fit(self.X)
+        del clf.scaler_, clf.preprocessing  # absent in PyOD 3.6.10
+        with self.assertRaisesRegex(NotFittedError, '3.6.10'):
+            clf.predict(self.X)
+        assert clone(clf).preprocessing
+        assert_allclose(clf.fit(self.X).decision_function(self.X),
+                        clf.decision_scores_, rtol=1e-6)
+        assert clf.scaler_ is not None
+
+    def test_scattered_outliers_score_higher(self):
+        # a concentrated cluster, with outliers spread evenly over [0, 1]
+        rng = np.random.RandomState(42)
+        X = np.vstack([rng.normal(0.5, 0.05, (1900, 10)),
+                       rng.uniform(0, 1, (100, 10))])
+        y = np.r_[np.zeros(1900), np.ones(100)]
+        assert roc_auc_score(y, self.fit(X).decision_scores_) > 0.7
+
+    def test_initial_networks(self):
+        generator = Generator(3)
+        noise = torch.rand(50, 3)
+        assert_allclose(generator(noise).detach().numpy(), noise.numpy())
+
+        torch.manual_seed(0)
+        discriminator = Discriminator(100, 10000)
+        for layer in (discriminator.layer1, discriminator.layer2):
+            assert_equal(layer.bias.detach().numpy(), 0)
+            assert layer.weight.abs().max() <= 0.2  # two standard deviations
+        # 0.88 is the spread of a normal distribution cut at two deviations
+        assert_allclose(discriminator.layer1.weight.std().item(), 0.088,
+                        rtol=0.05)
+
+    def test_discriminator_loss_is_a_mean(self):
+        clf = self.fit(self.X, lr_d=0, lr_g=0, preprocessing=False)
+        # with fixed networks, the generated points are uniform noise
+        fake = 1 - clf.decision_function(
+            np.random.RandomState(0).uniform(size=(20000, 2)))
+        real = 1 - clf.decision_scores_
+        expected = -(np.log(real).mean() + np.log(1 - fake).mean()) / 2
+        assert_allclose(np.mean(clf.history_['discriminator_loss']), expected,
+                        rtol=0.02)
 
 
 if __name__ == '__main__':

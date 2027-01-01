@@ -20,6 +20,7 @@ except ImportError as e:
         "`pip install pyod[torch]` or `pip install torch`."
     ) from e
 
+from sklearn.preprocessing import MinMaxScaler
 from sklearn.utils import check_array
 from sklearn.utils.validation import check_is_fitted
 
@@ -31,8 +32,10 @@ class Generator(nn.Module):
         super(Generator, self).__init__()
         self.layer1 = nn.Linear(latent_size, latent_size)
         self.layer2 = nn.Linear(latent_size, latent_size)
-        nn.init.eye_(self.layer1.weight)
-        nn.init.eye_(self.layer2.weight)
+        # The generated points start as the noise itself, so no random bias
+        for layer in (self.layer1, self.layer2):
+            nn.init.eye_(layer.weight)
+            nn.init.zeros_(layer.bias)
 
     def forward(self, x):
         x = F.relu(self.layer1(x))
@@ -45,10 +48,12 @@ class Discriminator(nn.Module):
         super(Discriminator, self).__init__()
         self.layer1 = nn.Linear(latent_size, math.ceil(math.sqrt(data_size)))
         self.layer2 = nn.Linear(math.ceil(math.sqrt(data_size)), 1)
-        nn.init.kaiming_normal_(self.layer1.weight, mode='fan_in',
-                                nonlinearity='relu')
-        nn.init.kaiming_normal_(self.layer2.weight, mode='fan_in',
-                                nonlinearity='sigmoid')
+        # Variance scaling, as in the authors' code
+        for layer in (self.layer1, self.layer2):
+            std = 1 / math.sqrt(layer.in_features)
+            nn.init.trunc_normal_(layer.weight, std=std, a=-2 * std,
+                                  b=2 * std)
+            nn.init.zeros_(layer.bias)
 
     def forward(self, x):
         x = F.relu(self.layer1(x))
@@ -76,8 +81,12 @@ class SO_GAAL(BaseDetector):
         define the threshold on the decision function.
 
     stop_epochs : int, optional (default=20)
-        The number of epochs of training. The number of total epochs equals to
-         three times of stop_epochs.
+        The generator stops training after about this many epochs, and the
+        discriminator trains for three times as many. In the paper this
+        value is set for each dataset, at the point where the generator loss
+        stops falling quickly. ``history_`` holds this loss. Training longer
+        can lower the accuracy, because a single generator may collapse onto
+        part of the data.
 
     lr_d : float, optional (default=0.01)
         The learn rate of the discriminator.
@@ -88,12 +97,18 @@ class SO_GAAL(BaseDetector):
     momentum : float, optional (default=0.9)
         The momentum parameter for SGD.
 
+    preprocessing : bool, optional (default=True)
+        If True, scale each feature with the minimum and maximum of the
+        training data, which then lies in [0, 1]. The generated points start
+        as uniform noise in the same range. Set it to False if the data
+        already has this range.
+
     Attributes
     ----------
     decision_scores_ : numpy array of shape (n_samples,)
-        The outlier scores of the training data.
-        The higher, the more abnormal. Outliers tend to have higher
-        scores. This value is available once the detector is fitted.
+        The outlier scores of the training data, 1 - D(x), where D is the
+        output of the discriminator. The higher, the more abnormal. This
+        value is available once the detector is fitted.
 
     threshold_ : float
         The threshold is based on ``contamination``. It is the
@@ -112,13 +127,17 @@ class SO_GAAL(BaseDetector):
         Reset on every call to fit.
     """
 
+    # for detectors pickled by PyOD 3.6.10 or earlier, so fit and clone work
+    preprocessing = True
+
     def __init__(self, stop_epochs=20, lr_d=0.01, lr_g=0.0001, momentum=0.9,
-                 contamination=0.1):
+                 contamination=0.1, preprocessing=True):
         super(SO_GAAL, self).__init__(contamination=contamination)
         self.stop_epochs = stop_epochs
         self.lr_d = lr_d
         self.lr_g = lr_g
         self.momentum = momentum
+        self.preprocessing = preprocessing
 
     def fit(self, X, y=None):
         """Fit detector. y is ignored in unsupervised methods.
@@ -136,8 +155,11 @@ class SO_GAAL(BaseDetector):
         self : object
             Fitted estimator.
         """
-        X = check_array(X)
+        X = check_array(X, dtype='float64')  # float32 is too coarse to scale
         self._set_n_classes(y)
+        self.scaler_ = MinMaxScaler() if self.preprocessing else None
+        if self.scaler_ is not None:
+            X = self.scaler_.fit_transform(X)
         latent_size = X.shape[1]
         data_size = X.shape[0]
         stop = 0
@@ -178,7 +200,7 @@ class SO_GAAL(BaseDetector):
                 d_loss_real = criterion(outputs_real, real_labels)
                 d_loss_fake = criterion(outputs_fake, fake_labels)
 
-                d_loss = d_loss_real + d_loss_fake
+                d_loss = (d_loss_real + d_loss_fake) / 2
 
                 optimizer_d.zero_grad()
                 d_loss.backward()
@@ -212,7 +234,7 @@ class SO_GAAL(BaseDetector):
         # A plain dict, so a missing key raises KeyError
         self.history_ = dict(self.train_history)
 
-        self.decision_scores_ = self.discriminator(
+        self.decision_scores_ = 1 - self.discriminator(
             torch.tensor(X, dtype=torch.float32)).detach().numpy().ravel()
         self._process_decision_scores()
         return self
@@ -235,8 +257,14 @@ class SO_GAAL(BaseDetector):
         anomaly_scores : numpy array of shape (n_samples,)
             The anomaly score of the input samples.
         """
-        check_is_fitted(self, ['discriminator'])
-        X = check_array(X)
-        pred_scores = self.discriminator(
+        check_is_fitted(
+            self, ['discriminator', 'scaler_'],
+            msg='Call fit before scoring. An %(name)s fitted by PyOD 3.6.10 '
+                'or earlier must be fitted again, because its scores rank '
+                'outliers in the opposite direction.')
+        X = check_array(X, dtype='float64')  # float32 is too coarse to scale
+        if self.scaler_ is not None:
+            X = self.scaler_.transform(X)
+        pred_scores = 1 - self.discriminator(
             torch.tensor(X, dtype=torch.float32)).detach().numpy().ravel()
         return pred_scores
