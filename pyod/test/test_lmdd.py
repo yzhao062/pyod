@@ -6,6 +6,7 @@ import sys
 import unittest
 
 # noinspection PyProtectedMember
+from numpy.testing import assert_allclose
 from numpy.testing import assert_equal
 from numpy.testing import assert_raises
 from sklearn.base import clone
@@ -151,6 +152,22 @@ class TestCOF(unittest.TestCase):
 
     def test_model_clone(self):
         clone_clf = clone(self.clf)
+
+    def test_list_and_dataframe_input(self):
+        """Regression test for GitHub issue #813.
+
+        ``decision_function`` must accept a list or a pandas DataFrame,
+        as ``fit`` does, and score it the same as the NumPy array.
+        """
+        import pytest
+
+        pd = pytest.importorskip("pandas")
+
+        expected = self.clf.decision_function(self.X_test)
+        assert_allclose(self.clf.decision_function(self.X_test.tolist()),
+                        expected)
+        assert_allclose(
+            self.clf.decision_function(pd.DataFrame(self.X_test)), expected)
 
     def tearDown(self):
         pass

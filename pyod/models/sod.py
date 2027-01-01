@@ -181,6 +181,7 @@ class SOD(BaseDetector):
         anomaly_scores : numpy array of shape (n_samples,)
             The anomaly score of the input samples.
         """
+        X = check_array(X)
         return self._sod(X)
 
     def _snn(self, X):

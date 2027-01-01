@@ -157,6 +157,7 @@ class LMDD(BaseDetector):
         anomaly_scores : numpy array of shape (n_samples,)
             The anomaly score of the input samples.
         """
+        X = check_array(X)
         return self.__sf(X)
 
     def __dis(self, X):
