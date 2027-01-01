@@ -195,6 +195,11 @@ class TestSO_GAALScores(unittest.TestCase):
         assert_allclose(small.decision_function(1e-10 * X),
                         clf.decision_scores_, rtol=1e-4)
 
+    def test_deprecated(self):
+        with self.assertWarnsRegex(FutureWarning, 'pyod.models.so_gaal'):
+            clf = SO_GAAL()
+        assert clf.epoch_num == 60  # as stop_epochs=20 in so_gaal
+
     def test_scattered_outliers_score_higher(self):
         # a concentrated cluster, with outliers spread evenly over [0, 1]
         rng = np.random.RandomState(42)

@@ -1,11 +1,16 @@
 # -*- coding: utf-8 -*-
 
 """Single-Objective Generative Adversarial Active Learning.
+
+Deprecated: use pyod.models.so_gaal.
+
 Part of the codes are adapted from
 https://github.com/leibinghe/GAAL-based-outlier-detection
 """
 # Author: Sihan Chen <schen976@usc.edu>, Tiankai Yang <tiankaiy@usc.edu>
 # License: BSD 2 clause
+
+import warnings
 
 try:
     import torch
@@ -25,6 +30,11 @@ from ..utils.torch_utility import get_optimizer_by_name
 
 class SO_GAAL(BaseDeepLearningDetector):
     """Single-Objective Generative Adversarial Active Learning.
+
+    Deprecated: use :class:`pyod.models.so_gaal.SO_GAAL`, which has the same
+    networks, scaling and loss. Its ``stop_epochs=20`` trains for 60 epochs.
+    It also trains on the last incomplete batch, seeds torch in ``fit`` and
+    uses random numbers in another order, so scores can differ.
 
     SO-GAAL directly generates informative potential outliers to assist the
     classifier in describing a boundary that can separate outliers from normal
@@ -47,7 +57,7 @@ class SO_GAAL(BaseDeepLearningDetector):
         as uniform noise in the same range. Set it to False if the data
         already has this range.
 
-    epoch_num : int, optional (default=100)
+    epoch_num : int, optional (default=60)
         The number of epochs of training. The generator stops training after
         about ``epoch_num // 3`` of them. In the paper this point is set for
         each dataset, where the generator loss stops falling quickly.
@@ -58,7 +68,8 @@ class SO_GAAL(BaseDeepLearningDetector):
         Name of the loss used to train the discriminator.
 
     device : str, torch.device or None, optional (default=None)
-        Device used for computation. If None, use the PyTorch default device.
+        The device of the networks. If None, use CUDA if it is available,
+        otherwise the CPU.
 
     random_state : int, optional (default=42)
         Random seed used to make the results reproducible.
@@ -113,12 +124,16 @@ class SO_GAAL(BaseDeepLearningDetector):
     """
 
     def __init__(self, contamination=0.1, preprocessing=True,
-                 epoch_num=100,
+                 epoch_num=60,
                  criterion_name='bce',
                  device=None, random_state=42,
                  use_compile=False, compile_mode='default',
                  verbose=1,
                  lr_d=0.01, lr_g=0.0001, momentum=0.9):
+        warnings.warn(
+            'pyod.models.so_gaal_new is deprecated and will be removed in a '
+            'future release. Use SO_GAAL from pyod.models.so_gaal.',
+            FutureWarning, stacklevel=2)
         super(SO_GAAL, self).__init__(contamination=contamination,
                                       preprocessing=preprocessing,
                                       epoch_num=epoch_num,
