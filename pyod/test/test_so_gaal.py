@@ -1,9 +1,12 @@
 # -*- coding: utf-8 -*-
 
 
+import contextlib
+import io
 import os
 import sys
 import unittest
+from unittest import mock
 
 import numpy as np
 import torch
@@ -19,7 +22,9 @@ from sklearn.metrics import roc_auc_score
 # if pyod is installed, no need to use the following line
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
-from pyod.models.so_gaal import Discriminator, Generator, SO_GAAL
+from pyod.models import gaal_base
+from pyod.models.gaal_base import Discriminator, Generator
+from pyod.models.so_gaal import SO_GAAL
 from pyod.utils.data import generate_data
 
 
@@ -185,6 +190,39 @@ class TestSO_GAALScores(unittest.TestCase):
         assert_allclose(large.decision_function(X + 1e8),
                         large.decision_scores_, rtol=1e-6)
 
+    def test_random_state_repeats_a_fit(self):
+        def scores(random_state):
+            return SO_GAAL(random_state=random_state, verbose=0).fit(
+                self.X).decision_scores_
+
+        first = scores(0)
+        torch.rand(3)
+        assert np.array_equal(first, scores(0))
+        assert not np.array_equal(first, scores(1))
+        assert np.array_equal(scores(np.random.RandomState(7)),
+                              scores(np.random.RandomState(7)))
+
+    def test_verbose(self):
+        for verbose, lines in ((0, 0), (1, 6)):
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                self.fit(self.X, stop_epochs=2, verbose=verbose)
+            assert_equal(len(output.getvalue().splitlines()), lines)
+
+    def test_device(self):
+        # the parameter wins over the automatic choice
+        with mock.patch('torch.cuda.is_available', return_value=True):
+            clf = self.fit(self.X, device='cpu')
+        assert_equal(next(clf.discriminator.parameters()).device.type, 'cpu')
+        assert_equal(clone(clf).device, 'cpu')
+
+        with mock.patch('torch.cuda.is_available', return_value=True), \
+                mock.patch.object(Discriminator, 'to') as to:
+            to.side_effect = RuntimeError  # stop before CUDA is used
+            with assert_raises(RuntimeError):
+                self.fit(self.X)
+        to.assert_called_once_with('cuda')
+
     def test_decision_function_matches_training_scores(self):
         for preprocessing in (True, False):
             clf = self.fit(self.X, preprocessing=preprocessing)
@@ -202,7 +240,9 @@ class TestSO_GAALScores(unittest.TestCase):
 
     def test_model_from_earlier_version(self):
         clf = self.fit(self.X)
-        del clf.scaler_, clf.preprocessing  # absent in PyOD 3.6.10
+        # absent in PyOD 3.6.10
+        del clf.scaler_, clf.preprocessing
+        del clf.random_state, clf.device, clf.verbose
         with self.assertRaisesRegex(NotFittedError, '3.6.10'):
             clf.predict(self.X)
         assert clone(clf).preprocessing
@@ -217,6 +257,10 @@ class TestSO_GAALScores(unittest.TestCase):
                        rng.uniform(0, 1, (100, 10))])
         y = np.r_[np.zeros(1900), np.ones(100)]
         assert roc_auc_score(y, self.fit(X).decision_scores_) > 0.7
+
+    def test_earlier_network_names(self):
+        assert gaal_base.create_generator is Generator
+        assert gaal_base.create_discriminator is Discriminator
 
     def test_initial_networks(self):
         generator = Generator(3)

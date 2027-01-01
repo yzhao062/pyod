@@ -25,7 +25,7 @@ from sklearn.utils import check_array
 from sklearn.utils.validation import check_is_fitted
 
 from .base import BaseDetector
-from .gaal_base import create_discriminator, create_generator
+from .gaal_base import Discriminator, Generator, seed_torch
 
 
 class MO_GAAL(BaseDetector):
@@ -71,6 +71,16 @@ class MO_GAAL(BaseDetector):
         as uniform noise in the same range. Set it to False if the data
         already has this range.
 
+    random_state : int, RandomState instance or None, optional (default=None)
+        Seeds torch at the start of each ``fit``. If int, it is the torch
+        seed; if a RandomState instance, a seed is drawn from it; if None,
+        torch is not seeded.
+
+    verbose : int, optional (default=1)
+        Verbosity mode.
+        - 0 = silent
+        - 1 = one line per epoch
+
     Attributes
     ----------
     decision_scores_ : numpy array of shape (n_samples,)
@@ -97,8 +107,14 @@ class MO_GAAL(BaseDetector):
         Reset on every call to fit.
     """
 
+    # for detectors pickled by PyOD 3.6.10 or earlier, so fit and clone work
+    preprocessing = True
+    random_state = None
+    verbose = 1
+
     def __init__(self, k=10, stop_epochs=20, lr_d=0.01, lr_g=0.0001,
-                 momentum=0.9, contamination=0.1, preprocessing=True):
+                 momentum=0.9, contamination=0.1, preprocessing=True,
+                 random_state=None, verbose=1):
         super(MO_GAAL, self).__init__(contamination=contamination)
         self.k = k
         self.stop_epochs = stop_epochs
@@ -106,6 +122,8 @@ class MO_GAAL(BaseDetector):
         self.lr_g = lr_g
         self.momentum = momentum
         self.preprocessing = preprocessing
+        self.random_state = random_state
+        self.verbose = verbose
         self.device = torch.device(
             "cuda" if torch.cuda.is_available() else "cpu")
         self.train_history = defaultdict(list)
@@ -129,6 +147,7 @@ class MO_GAAL(BaseDetector):
 
         X = check_array(X, dtype='float64')  # float32 is too coarse to scale
         self._set_n_classes(y)
+        seed_torch(self.random_state)
         self.scaler_ = MinMaxScaler() if self.preprocessing else None
         if self.scaler_ is not None:
             X = self.scaler_.fit_transform(X)
@@ -138,7 +157,7 @@ class MO_GAAL(BaseDetector):
         latent_size = X.shape[1]
         data_size = X.shape[0]
         # Create discriminator
-        self.discriminator = create_discriminator(latent_size, data_size).to(
+        self.discriminator = Discriminator(latent_size, data_size).to(
             self.device)
         optimizer_d = optim.SGD(self.discriminator.parameters(), lr=self.lr_d,
                                 momentum=self.momentum)
@@ -147,7 +166,7 @@ class MO_GAAL(BaseDetector):
         # Create k generators
         for i in range(self.k):
             generator_name = 'sub_generator' + str(i)
-            generator = create_generator(latent_size).to(self.device)
+            generator = Generator(latent_size).to(self.device)
             names[generator_name] = generator
 
             # Define the optimizer for the generator
@@ -165,7 +184,8 @@ class MO_GAAL(BaseDetector):
 
         # Start iteration
         for epoch in range(epochs):
-            print('Epoch {} of {}'.format(epoch + 1, epochs))
+            if self.verbose:
+                print('Epoch {} of {}'.format(epoch + 1, epochs))
             for batch_idx, data_batch in enumerate(dataloader):
                 # print(f'\nTesting for epoch {epoch + 1} index {batch_idx + 1}:')
 

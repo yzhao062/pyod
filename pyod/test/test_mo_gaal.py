@@ -1,7 +1,10 @@
 # -*- coding: utf-8 -*-
 
 
+import contextlib
+import io
 import os
+import pickle
 import sys
 import unittest
 from unittest import mock
@@ -20,7 +23,7 @@ from sklearn.metrics import roc_auc_score
 sys.path.append(
     os.path.abspath(os.path.join(os.path.dirname("__file__"), '..')))
 
-from pyod.models.gaal_base import create_discriminator, create_generator
+from pyod.models.gaal_base import Generator
 from pyod.models.mo_gaal import MO_GAAL
 from pyod.utils.data import generate_data
 
@@ -188,6 +191,25 @@ class TestMO_GAALScores(unittest.TestCase):
         assert_allclose(large.decision_function(X + 1e8),
                         large.decision_scores_, rtol=1e-6)
 
+    def test_random_state_repeats_a_fit(self):
+        def scores(random_state):
+            return MO_GAAL(random_state=random_state, verbose=0).fit(
+                self.X).decision_scores_
+
+        first = scores(0)
+        torch.rand(3)
+        assert np.array_equal(first, scores(0))
+        assert not np.array_equal(first, scores(1))
+        assert np.array_equal(scores(np.random.RandomState(7)),
+                              scores(np.random.RandomState(7)))
+
+    def test_verbose(self):
+        for verbose, lines in ((0, 0), (1, 6)):
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                self.fit(self.X, stop_epochs=2, verbose=verbose)
+            assert_equal(len(output.getvalue().splitlines()), lines)
+
     def test_decision_function_matches_training_scores(self):
         for preprocessing in (True, False):
             clf = self.fit(self.X, preprocessing=preprocessing)
@@ -211,31 +233,30 @@ class TestMO_GAALScores(unittest.TestCase):
         y = np.r_[np.zeros(1900), np.ones(100)]
         assert roc_auc_score(y, self.fit(X).decision_scores_) > 0.7
 
-    def test_initial_networks(self):
-        generator = create_generator(3)
-        noise = torch.rand(50, 3)
-        assert_allclose(generator(noise).detach().numpy(), noise.numpy())
+    def test_pickle(self):
+        clf = pickle.loads(pickle.dumps(self.fit(self.X)))
+        assert_allclose(clf.decision_function(self.X), clf.decision_scores_,
+                        rtol=1e-6)
 
-        torch.manual_seed(0)
-        discriminator = create_discriminator(100, 10000)
-        for layer in (discriminator.layer1, discriminator.layer2):
-            assert_equal(layer.bias.detach().numpy(), 0)
-            assert layer.weight.abs().max() <= 0.2  # two standard deviations
-        # 0.88 is the spread of a normal distribution cut at two deviations
-        assert_allclose(discriminator.layer1.weight.std().item(), 0.088,
-                        rtol=0.05)
+    def test_unfitted_model_from_earlier_version(self):
+        clf = MO_GAAL(stop_epochs=1)
+        # absent in PyOD 3.6.10
+        del clf.preprocessing, clf.random_state, clf.verbose
+        params = MO_GAAL(stop_epochs=1).get_params()
+        assert_equal(clone(clf).get_params(), params)
+        clf.fit(self.X).predict(self.X)
 
     def test_every_generator_trains_on_a_full_batch_of_new_noise(self):
         inputs = []
 
         def create(latent_size):
-            generator = create_generator(latent_size)
+            generator = Generator(latent_size)
             generator.register_forward_pre_hook(
                 lambda module, args: inputs.append(args[0]))
             return generator
 
         # 40 rows are too few to split the noise among ten generators
-        with mock.patch('pyod.models.mo_gaal.create_generator', create):
+        with mock.patch('pyod.models.mo_gaal.Generator', create):
             clf = self.fit(self.X[:40], stop_epochs=2)
 
         split, training = inputs[:10], inputs[10:20]
