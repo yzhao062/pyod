@@ -333,6 +333,37 @@ class TestDeepSVDD(unittest.TestCase):
         first = clf.fit(X).decision_scores_.copy()
         assert_equal(clf.fit(X).decision_scores_, first)
 
+    def test_diverged_training_raises(self):
+        # With rows of magnitude 1e30 and this seed, the squared distances
+        # overflow in float32, so neither the loss nor the scores are finite.
+        X = 1e30 * np.random.RandomState(0).normal(size=(64, 8))
+        clf = DeepSVDD(n_features=8, epochs=2, preprocessing=False,
+                       verbose=0, random_state=0)
+        with self.assertRaisesRegex(ValueError,
+                                    'DeepSVDD: the anomaly scores'):
+            clf.fit(X)
+        assert not np.isfinite(clf.history_['loss']).any()
+        assert not hasattr(clf, 'decision_scores_')
+
+    def test_infinite_scores_raise(self):
+        # A center of 1e20 puts every squared distance near 1e40, above the
+        # float32 maximum. Adam keeps the weights finite, so the loss and the
+        # scores are infinite rather than NaN.
+        X = np.random.RandomState(0).normal(size=(64, 8))
+        clf = DeepSVDD(n_features=8, c=1e20, epochs=2, optimizer='adam',
+                       verbose=0, random_state=0)
+        with self.assertRaisesRegex(ValueError,
+                                    'DeepSVDD: the anomaly scores'):
+            clf.fit(X)
+        assert np.isinf(clf.history_['loss']).all()
+        assert not hasattr(clf, 'decision_scores_')
+
+    def test_predict_labels_extreme_new_row(self):
+        # only fit rejects non-finite scores, predict still flags the row
+        row = np.full((1, self.n_features), 1e30)
+        assert np.isinf(self.clf.decision_function(row)).all()
+        assert self.clf.predict(row)[0] == 1
+
     def tearDown(self):
         pass
 

@@ -531,6 +531,41 @@ class TestDeepSAD(unittest.TestCase):
         assert np.array_equal(second.decision_scores_,
                               build(1).fit(X).decision_scores_)
 
+    def test_diverged_training_raises(self):
+        # With rows of magnitude 1e30 and this seed, the squared distances
+        # overflow in float32, so neither the loss nor the scores are finite.
+        X = 1e30 * np.random.RandomState(0).normal(size=(64, 8))
+        clf = DeepSAD(n_features=8, epochs=2, hidden_neurons=[16, 8],
+                      preprocessing=False, verbose=0, random_state=0)
+        with self.assertRaisesRegex(ValueError,
+                                    'DeepSAD: the anomaly scores'):
+            clf.fit(X)
+        assert not np.isfinite(clf.history_['loss']).any()
+        assert not hasattr(clf, 'decision_scores_')
+
+    def test_non_finite_validation_score_raises(self):
+        # The held-out row is not seen by the scaler, so 1e20 stays huge and
+        # its score overflows float32 while training stays finite. One
+        # infinite score among 200 leaves the percentile threshold finite.
+        clf = DeepSAD(n_features=1, epochs=2, verbose=0, random_state=0)
+        X = np.linspace(0, 1, 200)[:, None]
+        # the split depends only on the targets and random_state
+        _, val_idx = clf._split_validation(np.zeros(200, dtype=np.float32))
+        X[val_idx[0]] = 1e20
+        with self.assertRaisesRegex(ValueError,
+                                    'DeepSAD: the anomaly scores'):
+            clf.fit(X)
+        # the scaler never saw the 1e20 row, so the row was held out
+        assert clf.scaler_.mean_[0] <= 1
+        assert np.isfinite(clf.history_['loss']).all()
+        assert not hasattr(clf, 'decision_scores_')
+
+    def test_predict_labels_extreme_new_row(self):
+        # only fit rejects non-finite scores, predict still flags the row
+        row = np.full((1, self.n_features), 1e30)
+        assert np.isinf(self.clf.decision_function(row)).all()
+        assert self.clf.predict(row)[0] == 1
+
     def tearDown(self):
         pass
 

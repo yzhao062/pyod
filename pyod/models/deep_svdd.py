@@ -446,7 +446,14 @@ class DeepSVDD(BaseDetector):
         if self.best_model_dict is not None:
             self.model_.load_state_dict(self.best_model_dict)
 
-        self.decision_scores_ = self.decision_function(X)
+        scores = self.decision_function(X)
+        if not np.isfinite(scores).all():
+            raise ValueError(
+                'DeepSVDD: the anomaly scores contain NaN or infinite values. '
+                'Training may have diverged, or the squared distances may '
+                'have overflowed in float32. Check X and c for extreme '
+                'values, or try preprocessing=True or a lower learning_rate.')
+        self.decision_scores_ = scores
         self._process_decision_scores()
         return self
 
