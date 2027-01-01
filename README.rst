@@ -71,7 +71,7 @@ PyOD 3 is the most comprehensive Python library for anomaly detection. Four pill
 ===========================  ========================================================================================
 Pillar                       What it means
 ===========================  ========================================================================================
-Multi-Modal                  62 detectors across **tabular, time series, graph, text, image, and audio** data, one API
+Multi-Modal                  63 detectors across **tabular, time series, graph, text, image, and audio** data, one API
 Full Lifecycle               From raw data to explained anomalies and next-step guidance in a single call
 Agentic                      ``od-expert`` turns natural-language requests into ADEngine workflows; MCP exposes structured tools for other agents
 Most Used                    65+ million downloads; benchmark-backed routing (ADBench, TSB-AD, BOND, NLP-ADBench)
@@ -370,6 +370,11 @@ PyOD is organized into two functional groups: **(i) Detection Algorithms**, with
      - Local Outlier Factor (`example <https://github.com/yzhao062/pyod/blob/development/examples/lof_example.py>`__)
      - 2000
      - [#Breunig2000LOF]_
+   * - Proximity-Based
+     - FastLOF
+     - Fast Local Outlier Factor, chunked LOF with optional pruning (`example <https://github.com/yzhao062/pyod/blob/development/examples/fastlof_example.py>`__)
+     - 2012
+     - [#Goldstein2012FastLOF]_
    * - Proximity-Based
      - COF
      - Connectivity-Based Outlier Factor (`example <https://github.com/yzhao062/pyod/blob/development/examples/cof_example.py>`__)
@@ -852,6 +857,8 @@ Reference
 .. [#Chen2024PyOD] Chen, S., Qian, Z., Siu, W., Hu, X., Li, J., Li, S., Qin, Y., Yang, T., Xiao, Z., Ye, W. and Zhang, Y., 2024. PyOD 2: A Python Library for Outlier Detection with LLM-powered Model Selection. arXiv preprint arXiv:2412.12154.
 
 .. [#Fang2001Wrap] Fang, K.T. and Ma, C.X., 2001. Wrap-around L2-discrepancy of random sampling, Latin hypercube and uniform designs. Journal of complexity, 17(4), pp.608-624.
+
+.. [#Goldstein2012FastLOF] Goldstein, M., 2012. FastLOF: An expectation-maximization based local outlier detection algorithm. In *Proceedings of the 21st International Conference on Pattern Recognition (ICPR)*\ , pp.2282-2285.
 
 .. [#Goldstein2012Histogram] Goldstein, M. and Dengel, A., 2012. Histogram-based outlier score (hbos): A fast unsupervised anomaly detection algorithm. In *KI-2012: Poster and Demo Track*\ , pp.59-63.
 
