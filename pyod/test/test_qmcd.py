@@ -5,6 +5,8 @@ import os
 import sys
 import unittest
 
+import numpy as np
+
 # noinspection PyProtectedMember
 from numpy.testing import (assert_allclose, assert_array_less, assert_equal,
                            assert_raises)
@@ -150,6 +152,25 @@ class TestQMCD(unittest.TestCase):
         assert_allclose(rankdata(pred_ranks), rankdata(pred_scores), atol=4)
         assert_array_less(pred_ranks, 1.01)
         assert_array_less(-0.1, pred_ranks)
+
+    def test_out_of_range_points_are_outliers(self):
+        """Regression test for GitHub issue #812.
+
+        Points far outside the training data must be flagged as outliers,
+        not given extreme inlier scores.
+        """
+        rng = np.random.RandomState(42)
+        clf = QMCD().fit(rng.normal(size=(500, 4)))
+        far = np.vstack([np.full(4, v) for v in (10., 100., -100.)])
+        scores = clf.decision_function(far)
+        assert np.all(np.isfinite(scores))
+        assert np.all(scores > clf.threshold_)
+        assert_equal(clf.predict(far), [1, 1, 1])
+
+    def test_in_range_scores_unchanged_by_clipping(self):
+        """Clipping must not change scores of points inside the range."""
+        scores = self.clf.decision_function(self.X_train)
+        assert_allclose(scores, self.clf.decision_scores_)
 
     def test_model_clone(self):
         clone_clf = clone(self.clf)
