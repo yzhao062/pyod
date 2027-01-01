@@ -1,7 +1,9 @@
 # -*- coding: utf-8 -*-
 
 import os
+import pickle
 import sys
+import tempfile
 import unittest
 
 import numpy as np
@@ -28,6 +30,16 @@ class DummyLoss(nn.Module):
 
     def forward(self, output, target):
         return torch.mean((output - target) ** 2)
+
+
+class CreateFolderOnLoad:
+    """Its pickle creates a folder at path when it is loaded."""
+
+    def __init__(self, path):
+        self.path = path
+
+    def __reduce__(self):
+        return os.mkdir, (self.path,)
 
 
 class DummyUnchangeModel(nn.Module):
@@ -254,12 +266,32 @@ class TestBaseDL(unittest.TestCase):
         dummy_clf.save('dummy_clf.txt')
         self.assertTrue(os.path.exists('dummy_clf.txt'))
 
-        loaded_dummy_clf = DummyDetector.load('dummy_clf.txt')
+        loaded_dummy_clf = DummyDetector.load('dummy_clf.txt', trusted=True)
         self.assertEqual(
             loaded_dummy_clf.decision_function(self.X_train).all(),
             zero_scores.all())
 
         os.remove('dummy_clf.txt')
+
+    def test_load_requires_trusted_true(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, 'model.pkl')
+            marker = os.path.join(folder, 'code_ran')
+            with open(path, 'wb') as file:
+                pickle.dump(CreateFolderOnLoad(marker), file)
+
+            with self.assertRaisesRegex(ValueError, 'trusted=True'):
+                DummyDetector.load(path)
+            for trusted in (False, None, 1, 'True'):
+                with self.assertRaisesRegex(ValueError, 'trusted=True'):
+                    DummyDetector.load(path, trusted=trusted)
+            self.assertFalse(os.path.exists(marker))
+            # the check comes before the file is opened
+            with self.assertRaisesRegex(ValueError, 'trusted=True'):
+                DummyDetector.load(os.path.join(folder, 'missing.pkl'))
+
+            DummyDetector.load(path, trusted=True)
+            self.assertTrue(os.path.exists(marker))
 
     def tearDown(self):
         pass

@@ -364,19 +364,31 @@ class BaseDeepLearningDetector(BaseDetector):
             pickle.dump(self, file)
 
     @classmethod
-    def load(cls, path):
+    def load(cls, path, *, trusted=False):
         """Load the model from the specified path.
+
+        The file is a pickle, which can run any code while it is loaded.
+        Load only files from a source you trust.
 
         Parameters
         ----------
         path : str
             The path to load the model.
 
+        trusted : bool, optional (default=False)
+            Confirms that the file comes from a trusted source. ``load``
+            raises ``ValueError`` without opening the file for any value
+            other than ``True``, including ``'true'`` and ``1``.
+
         Returns
         -------
         model : BaseDeepLearningDetector
             The loaded model.
         """
+        if trusted is not True:
+            raise ValueError(
+                "load(): refusing to deserialize an untrusted pickle file. "
+                "Pass trusted=True only for files from a trusted source.")
         with open(path, 'rb') as file:
             detector = pickle.load(file)
         return detector
