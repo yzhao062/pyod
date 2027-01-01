@@ -54,6 +54,10 @@ security scan of the file. Only the boolean ``True`` is accepted, and
 any other value, including truthy ones such as ``'false'`` or ``1``,
 raises ``ValueError``.
 
+The ``load`` class method of ``AutoEncoder``, ``VAE`` and
+``pyod.models.so_gaal_new.SO_GAAL`` reads a pickle file and follows the
+same rule: ``AutoEncoder.load(path, trusted=True)``.
+
 Why a Versioned Wrapper
 -----------------------
 
