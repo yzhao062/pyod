@@ -50,6 +50,11 @@ class QMCD(BaseDetector):
        method is kernel based and a higher discrepancy score is relative to the
        rest of the samples, the higher the likelihood of it being an outlier. 
        Read more in the :cite:`fang2001wrap`.
+
+       When scoring new data, scaled values below 0 are set to 0 and those
+       above 1 are set to 1, so the distance beyond the training range is
+       lost and a point that is extreme in a single feature can still score
+       as an inlier.
     
     Parameters
     ----------
@@ -147,8 +152,9 @@ class QMCD(BaseDetector):
 
         X = check_array(X)
 
-        # Scale data to fitted data
-        X_norm = self._scaler.transform(X)
+        # Scale data to fitted data. The discrepancy kernel is only valid
+        # in [0, 1], so clip points that fall outside the training range.
+        X_norm = np.clip(self._scaler.transform(X), 0, 1)
 
         # Calculate WD QMCD scores
         scores = _wrap_around_discrepancy(self._fitted_data, X_norm)
