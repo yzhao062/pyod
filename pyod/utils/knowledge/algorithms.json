@@ -424,7 +424,7 @@
     "default_params": {"contamination": 0.1, "n_neighbors": 20, "threshold": 1.1, "algorithm": "auto"},
     "preprocessing_mode": "external",
     "requires": [],
-    "version_added": "unreleased"
+    "version_added": "3.6.11"
   },
   "LOF": {
     "class_path": "pyod.models.lof.LOF",
@@ -1040,7 +1040,7 @@
     "default_params": {"contamination": 0.1},
     "preprocessing_mode": "external",
     "requires": ["torch"],
-    "version_added": "unreleased"
+    "version_added": "3.6.11"
   },
   "AnoGAN": {
     "class_path": "pyod.models.anogan.AnoGAN",
