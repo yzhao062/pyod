@@ -2,6 +2,7 @@
 
 
 import os
+import pickle
 import sys
 import unittest
 from unittest import mock
@@ -20,7 +21,7 @@ from sklearn.metrics import roc_auc_score
 sys.path.append(
     os.path.abspath(os.path.join(os.path.dirname("__file__"), '..')))
 
-from pyod.models.gaal_base import create_discriminator, create_generator
+from pyod.models.gaal_base import Generator
 from pyod.models.mo_gaal import MO_GAAL
 from pyod.utils.data import generate_data
 
@@ -211,31 +212,22 @@ class TestMO_GAALScores(unittest.TestCase):
         y = np.r_[np.zeros(1900), np.ones(100)]
         assert roc_auc_score(y, self.fit(X).decision_scores_) > 0.7
 
-    def test_initial_networks(self):
-        generator = create_generator(3)
-        noise = torch.rand(50, 3)
-        assert_allclose(generator(noise).detach().numpy(), noise.numpy())
-
-        torch.manual_seed(0)
-        discriminator = create_discriminator(100, 10000)
-        for layer in (discriminator.layer1, discriminator.layer2):
-            assert_equal(layer.bias.detach().numpy(), 0)
-            assert layer.weight.abs().max() <= 0.2  # two standard deviations
-        # 0.88 is the spread of a normal distribution cut at two deviations
-        assert_allclose(discriminator.layer1.weight.std().item(), 0.088,
-                        rtol=0.05)
+    def test_pickle(self):
+        clf = pickle.loads(pickle.dumps(self.fit(self.X)))
+        assert_allclose(clf.decision_function(self.X), clf.decision_scores_,
+                        rtol=1e-6)
 
     def test_every_generator_trains_on_a_full_batch_of_new_noise(self):
         inputs = []
 
         def create(latent_size):
-            generator = create_generator(latent_size)
+            generator = Generator(latent_size)
             generator.register_forward_pre_hook(
                 lambda module, args: inputs.append(args[0]))
             return generator
 
         # 40 rows are too few to split the noise among ten generators
-        with mock.patch('pyod.models.mo_gaal.create_generator', create):
+        with mock.patch('pyod.models.mo_gaal.Generator', create):
             clf = self.fit(self.X[:40], stop_epochs=2)
 
         split, training = inputs[:10], inputs[10:20]

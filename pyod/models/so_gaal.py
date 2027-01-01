@@ -5,13 +5,11 @@ https://github.com/leibinghe/GAAL-based-outlier-detection
 # Author: Sihan Chen <schen976@usc.edu>
 # License: BSD 2 clause
 
-import math
 from collections import defaultdict
 
 try:
     import torch
     import torch.nn as nn
-    import torch.nn.functional as F
     import torch.optim as optim
     from torch.utils.data import DataLoader, TensorDataset
 except ImportError as e:
@@ -25,40 +23,7 @@ from sklearn.utils import check_array
 from sklearn.utils.validation import check_is_fitted
 
 from .base import BaseDetector
-
-
-class Generator(nn.Module):
-    def __init__(self, latent_size):
-        super(Generator, self).__init__()
-        self.layer1 = nn.Linear(latent_size, latent_size)
-        self.layer2 = nn.Linear(latent_size, latent_size)
-        # The generated points start as the noise itself, so no random bias
-        for layer in (self.layer1, self.layer2):
-            nn.init.eye_(layer.weight)
-            nn.init.zeros_(layer.bias)
-
-    def forward(self, x):
-        x = F.relu(self.layer1(x))
-        x = F.relu(self.layer2(x))
-        return x
-
-
-class Discriminator(nn.Module):
-    def __init__(self, latent_size, data_size):
-        super(Discriminator, self).__init__()
-        self.layer1 = nn.Linear(latent_size, math.ceil(math.sqrt(data_size)))
-        self.layer2 = nn.Linear(math.ceil(math.sqrt(data_size)), 1)
-        # Variance scaling, as in the authors' code
-        for layer in (self.layer1, self.layer2):
-            std = 1 / math.sqrt(layer.in_features)
-            nn.init.trunc_normal_(layer.weight, std=std, a=-2 * std,
-                                  b=2 * std)
-            nn.init.zeros_(layer.bias)
-
-    def forward(self, x):
-        x = F.relu(self.layer1(x))
-        x = torch.sigmoid(self.layer2(x))
-        return x
+from .gaal_base import Discriminator, Generator
 
 
 class SO_GAAL(BaseDetector):

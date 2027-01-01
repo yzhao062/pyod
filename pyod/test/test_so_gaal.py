@@ -19,7 +19,9 @@ from sklearn.metrics import roc_auc_score
 # if pyod is installed, no need to use the following line
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
-from pyod.models.so_gaal import Discriminator, Generator, SO_GAAL
+from pyod.models import gaal_base
+from pyod.models.gaal_base import Discriminator, Generator
+from pyod.models.so_gaal import SO_GAAL
 from pyod.utils.data import generate_data
 
 
@@ -217,6 +219,10 @@ class TestSO_GAALScores(unittest.TestCase):
                        rng.uniform(0, 1, (100, 10))])
         y = np.r_[np.zeros(1900), np.ones(100)]
         assert roc_auc_score(y, self.fit(X).decision_scores_) > 0.7
+
+    def test_earlier_network_names(self):
+        assert gaal_base.create_generator is Generator
+        assert gaal_base.create_discriminator is Discriminator
 
     def test_initial_networks(self):
         generator = Generator(3)

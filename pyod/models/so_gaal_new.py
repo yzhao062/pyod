@@ -19,7 +19,7 @@ from sklearn.exceptions import NotFittedError
 from sklearn.preprocessing import MinMaxScaler
 
 from .base_dl import BaseDeepLearningDetector
-from .so_gaal import Discriminator, Generator
+from .gaal_base import Discriminator, Generator
 from ..utils.torch_utility import get_optimizer_by_name
 
 

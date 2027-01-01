@@ -25,7 +25,7 @@ from sklearn.utils import check_array
 from sklearn.utils.validation import check_is_fitted
 
 from .base import BaseDetector
-from .gaal_base import create_discriminator, create_generator
+from .gaal_base import Discriminator, Generator
 
 
 class MO_GAAL(BaseDetector):
@@ -138,7 +138,7 @@ class MO_GAAL(BaseDetector):
         latent_size = X.shape[1]
         data_size = X.shape[0]
         # Create discriminator
-        self.discriminator = create_discriminator(latent_size, data_size).to(
+        self.discriminator = Discriminator(latent_size, data_size).to(
             self.device)
         optimizer_d = optim.SGD(self.discriminator.parameters(), lr=self.lr_d,
                                 momentum=self.momentum)
@@ -147,7 +147,7 @@ class MO_GAAL(BaseDetector):
         # Create k generators
         for i in range(self.k):
             generator_name = 'sub_generator' + str(i)
-            generator = create_generator(latent_size).to(self.device)
+            generator = Generator(latent_size).to(self.device)
             names[generator_name] = generator
 
             # Define the optimizer for the generator
