@@ -54,8 +54,8 @@ class SO_GAAL(BaseDeepLearningDetector):
     preprocessing : bool, optional (default=True)
         If True, scale each feature with the minimum and maximum of the
         training data, which then lies in [0, 1]. The generated points start
-        as uniform noise in the same range. Set it to False if the data
-        already has this range.
+        as uniform noise in the same range. Set it to False if each
+        feature already spans [0, 1].
 
     epoch_num : int, optional (default=60)
         The number of epochs of training. The generator stops training after

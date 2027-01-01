@@ -65,8 +65,8 @@ class SO_GAAL(BaseDetector):
     preprocessing : bool, optional (default=True)
         If True, scale each feature with the minimum and maximum of the
         training data, which then lies in [0, 1]. The generated points start
-        as uniform noise in the same range. Set it to False if the data
-        already has this range.
+        as uniform noise in the same range. Set it to False if each
+        feature already spans [0, 1].
 
     random_state : int, RandomState instance or None, optional (default=None)
         Seeds torch at the start of each ``fit``. If int, it is the torch
