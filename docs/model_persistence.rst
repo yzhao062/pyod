@@ -50,7 +50,9 @@ For that reason, both :func:`~pyod.utils.persistence.load` and
 unless callers pass ``trusted=True``. This flag is an explicit
 acknowledgement that the artifact came from a trusted training
 pipeline, model registry, or other trusted source. It is not a
-security scan of the file.
+security scan of the file. Only the boolean ``True`` is accepted, and
+any other value, including truthy ones such as ``'false'`` or ``1``,
+raises ``ValueError``.
 
 Why a Versioned Wrapper
 -----------------------
