@@ -198,10 +198,9 @@ class BaseDeepLearningDetector(BaseDetector):
         self.training_prepare()
 
         if self.preprocessing:
-            self.X_mean = np.mean(X, axis=0)
-            self.X_std = np.std(X, axis=0)
-            train_set = TorchDataset(X=X, y=None,
-                                     mean=self.X_mean, std=self.X_std)
+            self.X_mean, self.X_std = self._shift_and_scale(X)
+            train_set = TorchDataset(X=X, y=None, mean=self.X_mean,
+                                     std=self.X_std, eps=self._scale_eps)
         else:
             train_set = TorchDataset(X=X, y=None)
 
@@ -221,6 +220,16 @@ class BaseDeepLearningDetector(BaseDetector):
         self._process_decision_scores()
 
         return self
+
+    _scale_eps = 1e-8
+
+    def _shift_and_scale(self, X):
+        """Return what preprocessing subtracts from X and divides it by.
+
+        ``_scale_eps`` is added to the divisor. The default standardizes X. A
+        subclass can override both.
+        """
+        return np.mean(X, axis=0), np.std(X, axis=0)
 
     def training_prepare(self):
         self.model = self.model.to(self.device)
@@ -302,7 +311,7 @@ class BaseDeepLearningDetector(BaseDetector):
         X = check_array(X)
         if self.preprocessing:
             dataset = TorchDataset(X=X, y=None, mean=self.X_mean,
-                                   std=self.X_std)
+                                   std=self.X_std, eps=self._scale_eps)
         else:
             dataset = TorchDataset(X=X, y=None)
 
