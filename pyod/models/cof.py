@@ -139,6 +139,7 @@ class COF(BaseDetector):
         anomaly_scores : numpy array of shape (n_samples,)
             The anomaly score of the input samples.
         """
+        X = check_array(X)
         if self.method.lower() == "fast":
             return self._cof_fast(X)
         elif self.method.lower() == "memory":
