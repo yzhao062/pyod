@@ -5,6 +5,10 @@ https://github.com/leibinghe/GAAL-based-outlier-detection
 """
 
 import math
+import numbers
+
+import numpy as np
+from sklearn.utils import check_random_state
 
 try:
     import torch
@@ -54,3 +58,13 @@ class Discriminator(nn.Module):
 # the names used by PyOD 3.6.10 and earlier
 create_generator = Generator
 create_discriminator = Discriminator
+
+
+def seed_torch(random_state):
+    """Seed torch with an int or a RandomState. None changes nothing."""
+    if random_state is None:
+        return
+    if not isinstance(random_state, numbers.Integral):
+        random_state = check_random_state(random_state).randint(
+            np.iinfo(np.int32).max)
+    torch.manual_seed(int(random_state))

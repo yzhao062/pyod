@@ -1,6 +1,8 @@
 # -*- coding: utf-8 -*-
 
 
+import contextlib
+import io
 import os
 import pickle
 import sys
@@ -189,6 +191,25 @@ class TestMO_GAALScores(unittest.TestCase):
         assert_allclose(large.decision_function(X + 1e8),
                         large.decision_scores_, rtol=1e-6)
 
+    def test_random_state_repeats_a_fit(self):
+        def scores(random_state):
+            return MO_GAAL(random_state=random_state, verbose=0).fit(
+                self.X).decision_scores_
+
+        first = scores(0)
+        torch.rand(3)
+        assert np.array_equal(first, scores(0))
+        assert not np.array_equal(first, scores(1))
+        assert np.array_equal(scores(np.random.RandomState(7)),
+                              scores(np.random.RandomState(7)))
+
+    def test_verbose(self):
+        for verbose, lines in ((0, 0), (1, 6)):
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                self.fit(self.X, stop_epochs=2, verbose=verbose)
+            assert_equal(len(output.getvalue().splitlines()), lines)
+
     def test_decision_function_matches_training_scores(self):
         for preprocessing in (True, False):
             clf = self.fit(self.X, preprocessing=preprocessing)
@@ -216,6 +237,14 @@ class TestMO_GAALScores(unittest.TestCase):
         clf = pickle.loads(pickle.dumps(self.fit(self.X)))
         assert_allclose(clf.decision_function(self.X), clf.decision_scores_,
                         rtol=1e-6)
+
+    def test_unfitted_model_from_earlier_version(self):
+        clf = MO_GAAL(stop_epochs=1)
+        # absent in PyOD 3.6.10
+        del clf.preprocessing, clf.random_state, clf.verbose
+        params = MO_GAAL(stop_epochs=1).get_params()
+        assert_equal(clone(clf).get_params(), params)
+        clf.fit(self.X).predict(self.X)
 
     def test_every_generator_trains_on_a_full_batch_of_new_noise(self):
         inputs = []
