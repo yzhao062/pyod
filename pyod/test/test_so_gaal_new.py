@@ -5,6 +5,10 @@ import os
 import sys
 import unittest
 
+import numpy as np
+import torch
+from numpy.testing import assert_allclose
+
 # temporary solution for relative imports in case pyod is not installed
 # if pyod is installed, no need to use the following line
 sys.path.append(
@@ -12,6 +16,8 @@ sys.path.append(
 sys.path.append(os.path.abspath(os.path.dirname("__file__")))
 
 from sklearn.base import clone
+from sklearn.exceptions import NotFittedError
+from sklearn.metrics import roc_auc_score
 
 from pyod.models.so_gaal_new import SO_GAAL
 from pyod.utils.data import generate_data
@@ -152,6 +158,81 @@ class TestSO_GAALClone(unittest.TestCase):
         cloned = clone(clf)
         self.assertEqual(cloned.get_params(), clf.get_params())
         self.assertIs(type(cloned.criterion), type(clf.criterion))
+
+
+class TestSO_GAALScores(unittest.TestCase):
+    def setUp(self):
+        rng = np.random.RandomState(42)
+        self.X = np.vstack([rng.normal(0.5, 0.05, (380, 2)),
+                            rng.uniform(0, 1, (20, 2))])
+
+    def fit(self, X, **kwargs):
+        return SO_GAAL(contamination=0.05, random_state=0, verbose=0,
+                       **kwargs).fit(X)
+
+    def score(self, clf, X):
+        with torch.no_grad():
+            output = clf.discriminator(
+                torch.tensor(X, dtype=torch.float32, device=clf.device))
+        return 1 - output.cpu().numpy().ravel()
+
+    def test_score_is_one_minus_discriminator_on_unit_range(self):
+        X = 1000 * self.X - 300
+        scaled = (X - X.min(axis=0)) / (X.max(axis=0) - X.min(axis=0))
+        clf = self.fit(X)
+        assert_allclose(clf.decision_scores_, self.score(clf, scaled),
+                        rtol=1e-4)
+
+        clf = self.fit(self.X, preprocessing=False)
+        assert_allclose(clf.decision_scores_, self.score(clf, self.X),
+                        rtol=1e-6)
+
+    def test_scores_do_not_depend_on_units(self):
+        X = np.column_stack([self.X, np.ones(len(self.X))])
+        clf, small = self.fit(X), self.fit(1e-10 * X)
+        assert_allclose(small.decision_scores_, clf.decision_scores_,
+                        rtol=1e-4)
+        assert_allclose(small.decision_function(1e-10 * X),
+                        clf.decision_scores_, rtol=1e-4)
+
+    def test_scattered_outliers_score_higher(self):
+        # a concentrated cluster, with outliers spread evenly over [0, 1]
+        rng = np.random.RandomState(42)
+        X = np.vstack([rng.normal(0.5, 0.05, (1900, 10)),
+                       rng.uniform(0, 1, (100, 10))])
+        y = np.r_[np.zeros(1900), np.ones(100)]
+        assert roc_auc_score(y, self.fit(X).decision_scores_) > 0.7
+
+    def test_generator_trains_until_the_stop_epoch(self):
+        clf = self.fit(self.X, epoch_num=9)
+        losses = np.array(clf.history_['loss'])[:, 1]
+        # epochs 1 to 3, and the one in which the stop takes effect
+        assert (losses[:4] > 0).all()
+        assert (losses[4:] == 0).all()
+        weight = clf.generator.layer1.weight.detach().cpu()
+        assert not torch.equal(weight, torch.eye(2))
+
+        clf.set_params(epoch_num=3).fit(self.X)
+        losses = np.array(clf.history_['loss'])[:, 1]
+        assert (losses[:2] > 0).all() and losses[2] == 0
+
+    def test_discriminator_loss_is_a_mean(self):
+        clf = self.fit(self.X, lr_d=0, lr_g=0, preprocessing=False)
+        # with fixed networks, the generated points are uniform noise
+        fake = 1 - clf.decision_function(
+            np.random.RandomState(0).uniform(size=(20000, 2)))
+        real = 1 - clf.decision_scores_
+        expected = -(np.log(real).mean() + np.log(1 - fake).mean()) / 2
+        losses = np.array(clf.history_['loss'])[:, 0]
+        assert_allclose(losses.mean(), expected, rtol=0.02)
+
+    def test_model_from_earlier_version(self):
+        clf = self.fit(self.X, epoch_num=3)
+        # the networks of PyOD 3.6.10 have block1 and block2
+        clf.discriminator.block1 = clf.discriminator.layer1
+        with self.assertRaisesRegex(NotFittedError, '3.6.10'):
+            clf.predict(self.X)
+        clf.fit(self.X).predict(self.X)
 
 
 if __name__ == '__main__':
