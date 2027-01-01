@@ -5,7 +5,10 @@ import os
 import sys
 import unittest
 
+import numpy as np
+import torch
 # noinspection PyProtectedMember
+from numpy.testing import assert_allclose
 from numpy.testing import assert_equal
 from numpy.testing import assert_raises
 from sklearn.base import clone
@@ -150,6 +153,52 @@ class TestMO_GAAL(unittest.TestCase):
 
     def tearDown(self):
         pass
+
+
+class TestMO_GAALScores(unittest.TestCase):
+    def setUp(self):
+        rng = np.random.RandomState(42)
+        self.X = np.vstack([rng.normal(0.5, 0.05, (380, 2)),
+                            rng.uniform(0, 1, (20, 2))])
+
+    def fit(self, X, **kwargs):
+        torch.manual_seed(0)
+        return MO_GAAL(contamination=0.05, **kwargs).fit(X)
+
+    def test_rows_are_flagged_on_unscaled_data(self):
+        clf = self.fit(1000 * self.X - 300)
+        assert_equal(clf.labels_.sum(), 20)
+
+    def test_scores_do_not_depend_on_units(self):
+        # powers of two, so the scaled data is the same
+        original = self.fit(self.X)
+        scaled = self.fit(1024 * self.X)
+        assert_allclose(original.decision_scores_, scaled.decision_scores_,
+                        rtol=1e-6)
+
+    def test_scores_do_not_depend_on_precision(self):
+        X = np.arange(400, dtype='float32').reshape(200, 2)
+        tiny = self.fit(1e-9 * X)
+        assert_allclose(self.fit(1024 * (1e-9 * X)).decision_scores_,
+                        tiny.decision_scores_, rtol=1e-6)
+        large = self.fit((X + 1e8).astype('float64'))
+        assert_allclose(large.decision_function(X + 1e8),
+                        large.decision_scores_, rtol=1e-6)
+
+    def test_decision_function_matches_training_scores(self):
+        for preprocessing in (True, False):
+            clf = self.fit(self.X, preprocessing=preprocessing)
+            assert_allclose(clf.decision_function(self.X),
+                            clf.decision_scores_, rtol=1e-6)
+
+    def test_score_is_one_minus_discriminator(self):
+        clf = self.fit(self.X, preprocessing=False)
+        with torch.no_grad():
+            output = clf.discriminator(torch.tensor(
+                self.X, dtype=torch.float32,
+                device=next(clf.discriminator.parameters()).device))
+        assert_allclose(clf.decision_scores_,
+                        1 - output.cpu().numpy().ravel(), rtol=1e-6)
 
 
 if __name__ == '__main__':

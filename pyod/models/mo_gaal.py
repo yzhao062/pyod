@@ -20,6 +20,7 @@ except ImportError as e:
         "`pip install pyod[torch]` or `pip install torch`."
     ) from e
 
+from sklearn.preprocessing import MinMaxScaler
 from sklearn.utils import check_array
 from sklearn.utils.validation import check_is_fitted
 
@@ -61,12 +62,18 @@ class MO_GAAL(BaseDetector):
     momentum : float, optional (default=0.9)
         The momentum parameter for SGD.
 
+    preprocessing : bool, optional (default=True)
+        If True, scale each feature with the minimum and maximum of the
+        training data, which then lies in [0, 1]. The generated points start
+        as uniform noise in the same range. Set it to False if the data
+        already has this range.
+
     Attributes
     ----------
     decision_scores_ : numpy array of shape (n_samples,)
-        The outlier scores of the training data.
-        The higher, the more abnormal. Outliers tend to have higher
-        scores. This value is available once the detector is fitted.
+        The outlier scores of the training data, 1 - D(x), where D is the
+        output of the discriminator. The higher, the more abnormal. This
+        value is available once the detector is fitted.
 
     threshold_ : float
         The threshold is based on ``contamination``. It is the
@@ -88,13 +95,14 @@ class MO_GAAL(BaseDetector):
     """
 
     def __init__(self, k=10, stop_epochs=20, lr_d=0.01, lr_g=0.0001,
-                 momentum=0.9, contamination=0.1):
+                 momentum=0.9, contamination=0.1, preprocessing=True):
         super(MO_GAAL, self).__init__(contamination=contamination)
         self.k = k
         self.stop_epochs = stop_epochs
         self.lr_d = lr_d
         self.lr_g = lr_g
         self.momentum = momentum
+        self.preprocessing = preprocessing
         self.device = torch.device(
             "cuda" if torch.cuda.is_available() else "cpu")
         self.train_history = defaultdict(list)
@@ -116,8 +124,11 @@ class MO_GAAL(BaseDetector):
             Fitted estimator.
         """
 
-        X = check_array(X)
+        X = check_array(X, dtype='float64')  # float32 is too coarse to scale
         self._set_n_classes(y)
+        self.scaler_ = MinMaxScaler() if self.preprocessing else None
+        if self.scaler_ is not None:
+            X = self.scaler_.fit_transform(X)
         self.train_history = defaultdict(list)
         names = locals()
         epochs = self.stop_epochs * 3
@@ -267,7 +278,7 @@ class MO_GAAL(BaseDetector):
         decision_scores = self.discriminator(
             torch.tensor(X, dtype=torch.float32,
                          device=self.device)).cpu().detach().numpy()
-        self.decision_scores_ = decision_scores.ravel()
+        self.decision_scores_ = 1 - decision_scores.ravel()
         self._process_decision_scores()
 
         return self
@@ -291,8 +302,10 @@ class MO_GAAL(BaseDetector):
             The anomaly score of the input samples.
         """
         check_is_fitted(self, ['discriminator'])
-        X = check_array(X)
-        pred_scores = self.discriminator(
+        X = check_array(X, dtype='float64')  # float32 is too coarse to scale
+        if self.scaler_ is not None:
+            X = self.scaler_.transform(X)
+        pred_scores = 1 - self.discriminator(
             torch.tensor(X, dtype=torch.float32).to(
                 self.device)).cpu().detach().numpy().ravel()
         return pred_scores
