@@ -271,6 +271,24 @@ class TestSOS(unittest.TestCase):
             scores = self.clf.decision_function(self.X_test[:1])
         assert scores.shape == (1,)
 
+    def test_integer_input_matches_float_input(self):
+        X = np.random.RandomState(42).randint(0, 100, (60, 3))
+        expected = SOS().fit(X.astype(np.float64)).decision_scores_
+        for dtype in (np.int8, np.uint8, np.int16, np.int64):
+            clf = SOS().fit(X.astype(dtype))
+            assert_allclose(clf.decision_scores_, expected)
+            assert_allclose(clf.decision_function(X.astype(dtype)), expected)
+
+    def test_metric_none_uint8_distance_matrix(self):
+        X = np.random.RandomState(42).randint(0, 50, (30, 3))
+        diff = X[:, None, :] - X[None, :, :]
+        D = np.clip(np.rint(np.sqrt(np.sum(diff ** 2, axis=-1))), 0, 255).astype(np.uint8)
+        np.fill_diagonal(D, 0)
+        expected = SOS(metric='none').fit(D.astype(np.float64)).decision_scores_
+        clf = SOS(metric='none').fit(D)
+        assert_allclose(clf.decision_scores_, expected)
+        assert_allclose(clf.decision_function(D), expected)
+
     def tearDown(self):
         pass
 

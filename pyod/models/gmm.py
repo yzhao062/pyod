@@ -6,6 +6,7 @@ Outlier detection based on Gaussian Mixture Model (GMM).
 # License: BSD 2 clause
 
 
+import numpy as np
 from sklearn.mixture import GaussianMixture
 from sklearn.utils import check_array
 from sklearn.utils.validation import check_is_fitted
@@ -164,7 +165,9 @@ class GMM(BaseDetector):
             Fitted estimator.
         """
         # validate inputs X and y (optional)
-        X = check_array(X)
+        # sklearn keeps the input dtype in score_samples, so integer input
+        # would truncate the log-probabilities.
+        X = check_array(X, dtype=[np.float64, np.float32])
         self._set_n_classes(y)
 
         self.detector_ = GaussianMixture(
@@ -209,7 +212,9 @@ class GMM(BaseDetector):
             The anomaly score of the input samples.
         """
         check_is_fitted(self, ["decision_scores_", "threshold_", "labels_"])
-        X = check_array(X)
+        # sklearn keeps the input dtype in score_samples, so integer input
+        # would truncate the log-probabilities.
+        X = check_array(X, dtype=[np.float64, np.float32])
 
         # Invert outlier scores. Outliers come with higher outlier scores
         return invert_order(self.detector_.score_samples(X))
