@@ -60,7 +60,6 @@ _BACKTICK_ALLOWLIST = {
     "True", "False", "None", "HOME", "USERPROFILE", "PYTHONPATH",
     # Filesystem paths often wrapped in backticks
     "~/.claude", "~/.codex", "~/.claude/skills",
-    "./skills/", "./skills/od-expert/",
     # Skill file references (capital-S start, look detector-like to the heuristic)
     "SKILL.md",
     # Vendor / encoder backend names referenced in text/image docs

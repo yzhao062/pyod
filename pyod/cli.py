@@ -4,7 +4,8 @@
 Single entry point for the three agentic activation paths:
 
 - ``pyod install skill``: copy the od-expert Claude Code skill into
-  ``~/.claude/skills/od-expert/``.
+  ``~/.claude/skills/od-expert/``, or with ``--project`` into
+  ``./.claude/skills/od-expert/`` and ``./.agents/skills/od-expert/``.
 - ``pyod info``: print version, detector counts, and install state for
   each activation path. Self-diagnostic.
 - ``pyod mcp serve``: launch the MCP server (alias for
@@ -18,8 +19,8 @@ backward-compat alias. It shares the same ``_run_install`` helper as
 from __future__ import annotations
 
 import argparse
-import shutil
 import importlib.util
+import shutil
 import sys
 from collections import Counter
 from pathlib import Path
@@ -70,41 +71,36 @@ def _cmd_info(args: argparse.Namespace) -> int:
     except Exception:
         classic_ok = False
 
-    # MCP extra availability — probe via find_spec, NEVER import the
-    # server module. Importing pyod.mcp_server would execute its
-    # module-level FastMCP check, which in v3.0.0 called sys.exit(1)
-    # when mcp was missing. Task 1 fixes that upstream, but probing
-    # via find_spec is still the right abstraction.
-    #
-    # Gotcha: find_spec("mcp.server.fastmcp") RAISES ModuleNotFoundError
-    # when the parent `mcp` package is missing (it does not return None).
-    # Probe the parent first.
-    if importlib.util.find_spec("mcp") is None:
-        mcp_available = False
-    else:
-        try:
-            mcp_available = importlib.util.find_spec("mcp.server.fastmcp") is not None
-        except ModuleNotFoundError:
-            mcp_available = False
+    # MCP extra availability. _check_mcp() returns the server class, or None
+    # when mcp is missing or cannot be used.
+    from pyod.mcp_server import _check_mcp
+    mcp_available = _check_mcp() is not None
 
-    # od-expert skill install state — check BOTH install paths that
-    # `pyod install skill` supports: the user-global Claude Code
-    # directory and the project-local `./skills/` directory used by
-    # `--project`. Also detect sibling agent stacks (Codex) so the
-    # output gives actionable guidance for non-Claude-Code users.
-    # Claude Code has a user-global skill directory at ~/.claude/skills/;
-    # Codex does not have an equivalent and instead reads project-local
-    # skills from ./skills/<name>/ (the same path used by `--project`).
-    claude_dir = Path.home() / ".claude"
-    codex_dir = Path.home() / ".codex"
-    user_skill_path = claude_dir / "skills" / "od-expert" / "SKILL.md"
-    project_skill_path = Path.cwd() / "skills" / "od-expert" / "SKILL.md"
-    user_installed = user_skill_path.is_file()
-    project_installed = project_skill_path.is_file()
+    # od-expert skill install state. One row per agent: the folder it reads
+    # skills from (under both the home and the project directory), the command
+    # that installs for all projects, and the advice when it has no install.
+    agent_skills = {
+        "Claude Code": (".claude", "pyod install skill", [
+            "Claude Code (user-global): run `pyod install skill`",
+        ]),
+        "Codex": (".agents", "pyod install skill --target ~/.agents/skills", [
+            "Codex (project-local):     run `pyod install skill --project` in the project directory",
+            "Codex (user-global):       run `pyod install skill --target ~/.agents/skills`",
+        ]),
+    }
+    roots = [("user-global", Path.home())]
+    if Path.cwd().resolve() != Path.home().resolve():
+        roots.append(("project", Path.cwd()))
+    installed = {}  # SKILL.md path -> (agent, scope)
+    for scope, root in roots:
+        for agent, (folder, _, _) in agent_skills.items():
+            path = root / folder / "skills" / "od-expert" / "SKILL.md"
+            if path.is_file():
+                installed[path] = (agent, scope)
     agents_detected: list[str] = []
     if shutil.which("claude") is not None or (Path.home() / ".claude.json").exists():
         agents_detected.append("Claude Code")
-    if codex_dir.is_dir():
+    if (Path.home() / ".codex").is_dir():
         agents_detected.append("Codex")
 
     # --- Output ---
@@ -131,35 +127,36 @@ def _cmd_info(args: argparse.Namespace) -> int:
     print(f"ADEngine (Layer 2):    {'OK' if ad_ok else 'ERROR'}")
     if mcp_available:
         print("MCP extra:             OK (run: pyod mcp serve)")
+    elif importlib.util.find_spec("mcp") is not None:
+        print("MCP extra:             INSTALLED, but it cannot be used "
+              "(run `pyod mcp serve` to see why)")
     else:
         print("MCP extra:             NOT INSTALLED "
               "(install: pip install pyod[mcp])")
 
-    if user_installed and project_installed:
-        print(f"od-expert skill:       INSTALLED (user-global) at {user_skill_path}")
-        print(f"                       INSTALLED (project)     at {project_skill_path}")
-        if agents_detected:
-            print(f"                       Detected agents: {', '.join(agents_detected)}")
-    elif user_installed:
-        print(f"od-expert skill:       INSTALLED (user-global) at {user_skill_path}")
-        if "Codex" in agents_detected:
-            print("                       Codex detected but does not read the user-global path.")
-            print("                       For Codex: run `pyod install skill --project` in the project directory.")
-    elif project_installed:
-        print(f"od-expert skill:       INSTALLED (project) at {project_skill_path}")
-        if agents_detected:
-            print(f"                       Active for: {', '.join(agents_detected)}")
-        if "Claude Code" in agents_detected:
-            print("                       For a user-global Claude Code install, run `pyod install skill`.")
+    lines = [
+        f"INSTALLED {'(' + scope + ')':<13} at {path}"
+        for path, (_, scope) in installed.items()
+    ]
+    if installed:
+        served = {agent for agent, _ in installed.values()}
+        readers = [agent for agent in agent_skills if agent in served]
+        lines.append(f"Read by: {', '.join(readers)}")
     elif agents_detected:
-        print("od-expert skill:       NOT INSTALLED")
-        print(f"                       Detected agents: {', '.join(agents_detected)}")
-        if "Claude Code" in agents_detected:
-            print("                       Claude Code (user-global): run `pyod install skill`")
-        if "Codex" in agents_detected:
-            print("                       Codex (project-local):     run `pyod install skill --project`")
+        lines.append("NOT INSTALLED in the home folder or the current directory")
+        lines.append(f"Detected agents: {', '.join(agents_detected)}")
     else:
-        print("od-expert skill:       NOT INSTALLED (no agent stacks detected)")
+        lines.append("NOT INSTALLED (no agent stacks detected)")
+    for agent in agents_detected:
+        _, install_all, advice = agent_skills[agent]
+        scopes = {scope for name, scope in installed.values() if name == agent}
+        if not scopes:
+            if installed:
+                lines.append(f"{agent} detected but does not read the path(s) above.")
+            lines.extend(advice)
+        elif scopes == {"project"}:
+            lines.append(f"For a user-global {agent} install, run `{install_all}`.")
+    print("od-expert skill:       " + ("\n" + " " * 23).join(lines))
 
     return 0
 
@@ -194,7 +191,7 @@ def main(argv: list[str] | None = None) -> int:
     # pyod install skill
     skill_p = install_sub.add_parser(
         "skill",
-        help="Copy the od-expert Claude Code skill into a skill directory.",
+        help="Copy the od-expert skill into an agent's skill directory.",
     )
     skill_p.add_argument(
         "--target", type=Path, default=None,
@@ -202,7 +199,10 @@ def main(argv: list[str] | None = None) -> int:
     )
     skill_p.add_argument(
         "--project", action="store_true",
-        help="Install into ./skills/ in the current working directory.",
+        help=(
+            "Install into ./.claude/skills/ (Claude Code) and "
+            "./.agents/skills/ (Codex) in the current working directory."
+        ),
     )
     skill_p.add_argument(
         "--skill", default="od-expert",

@@ -28,10 +28,10 @@ The simplest way to use ADEngine is ``investigate()``, which runs the full workf
 
     print(state.analysis['summary'])
     # "172 anomalies detected out of 1831 samples (9.4%) by
-    #  consensus of 3 detectors. Quality: high (0.83)."
+    #  consensus of 3 detectors. Quality: medium (0.56)."
 
-    print(state.quality['verdict'])            # 'high'
-    print(state.quality['overall'])            # 0.83
+    print(state.quality['verdict'])            # 'medium'
+    print(state.quality['overall'])            # 0.56
 
 ----
 
@@ -66,27 +66,26 @@ score distribution and cross-detector behavior. They are not a label-free
 guarantee that the results are correct (see the note below):
 
 * **Separation** -- relative mean score gap between the run's flagged set and the rest ([0, 1]). It is computed from the run's own predicted labels, so it is descriptive only; it does not show that the cutoff or the vote is correct.
-* **Agreement** -- mean pairwise Spearman correlation between detectors ([0, 1]). The most useful of the three: low agreement flags inputs with no shared structure (near-noise), where the detectors rank points differently.
-* **Stability** -- standardized score gap at the rank-k cutoff ([0, 1]). Low values mean many tied scores near the threshold, so the flagged set is sensitive to the contamination value.
+* **Agreement** -- mean pairwise Spearman correlation between detectors ([0, 1]). A low value says only that the detectors rank points differently.
+* **Stability** -- standardized score gap at the rank-k cutoff ([0, 1]). Low values mean that the scores just above and below the cutoff are close, so the flagged set is sensitive to the contamination value.
 
 .. code-block:: python
 
     q = state.quality
     print("Separation:", q['separation'])      # 1.00
     print("Agreement:",  q['agreement'])       # 0.68
-    print("Stability:",  q['stability'])       # cutoff-gap value (data-dependent)
-    print("Overall:",    q['overall'])         # 0.83
-    print("Verdict:",    q['verdict'])         # 'high'
+    print("Stability:",  q['stability'])       # below 0.01
+    print("Overall:",    q['overall'])         # 0.56
+    print("Verdict:",    q['verdict'])         # 'medium'
 
 Verdicts are ``'high'`` (>=0.7), ``'medium'`` (>=0.4), or ``'low'`` (<0.4).
 
 .. note::
 
-   The verdict is a heuristic summary of the score distribution and
-   cross-detector behavior, not a guarantee that the results are correct. Use
-   it as a rough signal, not as a basis for trusting results without labels:
-   low ``agreement`` is the most reliable component and flags near-noise
-   inputs, while ``separation`` is descriptive only. To judge correctness,
+   No number in ``state.quality`` says whether the flagged rows are real
+   anomalies, and rows are flagged in pure noise too.
+   Open the top rows, state what is odd about each, report only what can be
+   explained, and say so when nothing stands out. To judge correctness,
    validate against held-out labels or a domain review.
 
 ----

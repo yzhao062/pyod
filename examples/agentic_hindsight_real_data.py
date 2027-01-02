@@ -127,15 +127,16 @@ def skill_postrun_triggers(state):
     # `separation` is computed from the run's own predicted labels and is
     # near-always high, so it is descriptive only and is NOT used as a gate.
     if agreement < 0.4:
-        triggers.append('Trigger 3: detector disagreement '
-                        '(agreement %.2f < 0.40).' % agreement)
+        triggers.append('Trigger 3: detectors rank rows differently '
+                        '(agreement %.2f < 0.40); compare their top rows.'
+                        % agreement)
     if stability < 0.5:
         triggers.append('Trigger 4: cutoff instability '
                         '(stability %.2f < 0.50; flagged set is '
                         'contamination-sensitive).' % stability)
     if agreement > 0.9:
-        triggers.append('Trigger 10: very high agreement %.2f; '
-                        'sanity-check top flagged points.' % agreement)
+        triggers.append('Trigger 10: agreement %.2f > 0.90 confirms '
+                        'nothing; read the top flagged rows.' % agreement)
     return triggers
 
 

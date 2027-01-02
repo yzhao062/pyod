@@ -207,7 +207,7 @@ def apply_structured_feedback(
             # Nothing to recover; do not wipe state.
             state.next_action = {
                 'action': ('analyze' if state.phase == 'detected'
-                           else 'report_to_user'),
+                           else 'review_candidates'),
                 'reason': 'No failed detectors; nothing to recover.',
             }
             state.history.append(_make_history_entry(

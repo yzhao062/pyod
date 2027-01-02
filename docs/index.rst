@@ -102,7 +102,8 @@ Then pick the activation path that matches your agent stack:
 
     # 1. Claude Code / Codex — enables the od-expert skill
     pyod install skill              # Claude Code: user-global (~/.claude/skills/)
-    pyod install skill --project    # Codex: project-local (./skills/, Codex has no user-global dir)
+    pyod install skill --project    # Claude Code and Codex: project-local (./.claude/skills/, ./.agents/skills/)
+    pyod install skill --target ~/.agents/skills    # Codex: user-global (~/.agents/skills/)
 
     # 2. Any MCP-compatible LLM — requires the optional mcp extra
     pip install pyod[mcp]
@@ -113,8 +114,9 @@ Then pick the activation path that matches your agent stack:
 
 Run ``pyod info`` at any time to see version, detector counts, and
 the install state of each activation path. ``pyod info`` also detects
-which agent stack you have installed (``~/.claude/`` for Claude Code,
-``~/.codex/`` for Codex) and recommends the right install command.
+which agent stack you have installed (the ``claude`` command or
+``~/.claude.json`` for Claude Code, ``~/.codex/`` for Codex) and
+recommends the right install command.
 
 For conda, source install, dependency details, and troubleshooting,
 see the full :doc:`installation guide <install>`. The legacy

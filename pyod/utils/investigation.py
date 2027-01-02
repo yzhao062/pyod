@@ -11,7 +11,7 @@ ACTION_TYPES = (
     'plan',
     'run',
     'analyze',
-    'report_to_user',
+    'review_candidates',
     'confirm_with_user',
     'iterate',
     'recover_detector_failure',

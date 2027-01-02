@@ -10,7 +10,8 @@ import numpy as np
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
 from pyod.utils.ad_engine import ADEngine
-from pyod.utils.investigation import InvestigationState, PHASES
+from pyod.utils.investigation import (
+    ACTION_TYPES, InvestigationState, PHASES)
 
 
 class TestSessionStartPlan(unittest.TestCase):
@@ -163,7 +164,46 @@ class TestSessionAnalyze(unittest.TestCase):
         state = self._run_to_detected()
         state = self.engine.analyze(state)
         assert state.next_action['action'] in (
-            'report_to_user', 'iterate')
+            'review_candidates', 'iterate')
+
+    def _assert_asks_for_review(self, X):
+        state = ADEngine(random_state=0).investigate(X)
+        assert state.quality['overall'] >= 0.4
+        action = state.next_action
+        assert action['action'] == 'review_candidates'
+        assert action['action'] in ACTION_TYPES
+        assert 'confidence' not in action
+        assert action['summary'] == state.analysis['summary']
+        assert 'top_anomalies' in action['suggestion']
+        assert 'real anomalies' in action['reason']
+
+    def test_pure_noise_asks_for_review(self):
+        self._assert_asks_for_review(
+            np.random.RandomState(0).randn(300, 6))
+
+    def test_planted_outliers_ask_for_review(self):
+        X = np.random.RandomState(0).randn(300, 6)
+        X[:15] += 6
+        self._assert_asks_for_review(X)
+
+    def test_low_score_does_not_blame_a_detector(self):
+        state = ADEngine(random_state=0).investigate(np.zeros((80, 4)))
+        assert state.quality['overall'] < 0.4
+        assert state.next_action['action'] == 'iterate'
+        assert 'top rows of each' in state.next_action['suggestion']
+
+    def test_recover_without_failures_asks_for_review(self):
+        X = np.random.RandomState(0).randn(300, 6)
+        state = ADEngine(random_state=0).investigate(X)
+        state = self.engine.iterate(state, {'action': 'recover'})
+        assert state.next_action['action'] == 'review_candidates'
+
+    def test_suggest_next_step_does_not_approve_the_rate(self):
+        suggestion = self.engine.suggest_next_step(
+            {'plan': {'params': {}}}, {'anomaly_ratio': 0.1})
+        assert suggestion['action'] == 'done'
+        assert 'noise' in suggestion['reason']
+        assert 'reasonable' not in suggestion['reason']
 
     def test_quality_separation_edge_case(self):
         """All same label -> separation = 0."""

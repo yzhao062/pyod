@@ -12,7 +12,8 @@ Two-step install:
 
     pip install pyod
     pyod-install-skill              # copies to ~/.claude/skills/od-expert/
-    pyod-install-skill --project    # copies to ./skills/od-expert/ instead
+    pyod-install-skill --project    # copies to ./.claude/skills/od-expert/
+                                    # and ./.agents/skills/od-expert/ instead
 
 Programmatic use:
 
@@ -102,9 +103,9 @@ def install(target_dir: Path, skill_name: str = "od_expert") -> Path:
     Parameters
     ----------
     target_dir : pathlib.Path
-        Directory where Claude Code looks for skills, typically
-        ``~/.claude/skills`` (user-global) or ``<project>/skills``
-        (project-local).
+        Directory where an agent looks for skills, typically
+        ``~/.claude/skills`` (user-global), ``<project>/.claude/skills`` or
+        ``<project>/.agents/skills`` (project-local).
     skill_name : str
         Name of the packaged skill. Accepts either the Python subpackage
         name (``"od_expert"``) or the Claude Code skill directory name
@@ -160,23 +161,25 @@ def _run_install(
         return 0
 
     if target is not None:
-        resolved_target = target
+        targets = [target]
         mode = "custom"
     elif project:
-        resolved_target = Path.cwd() / "skills"
+        # Claude Code reads .claude/skills and Codex reads .agents/skills.
+        targets = [Path.cwd() / ".claude" / "skills",
+                   Path.cwd() / ".agents" / "skills"]
         mode = "project"
     else:
-        resolved_target = Path.home() / ".claude" / "skills"
+        targets = [Path.home() / ".claude" / "skills"]
         mode = "user-global"
 
-    try:
-        dest = install(resolved_target, skill_name=skill)
-    except FileNotFoundError as exc:
-        print(f"error: {exc}", file=sys.stderr)
-        return 1
-
     canonical = _install_dirname(_normalize_to_package_name(skill))
-    print(f"Installed {canonical} skill to: {dest}")
+    for resolved_target in targets:
+        try:
+            dest = install(resolved_target, skill_name=skill)
+        except FileNotFoundError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 1
+        print(f"Installed {canonical} skill to: {dest}")
     if mode == "user-global":
         print(
             "Claude Code will auto-activate this skill on anomaly-detection "
@@ -201,7 +204,8 @@ def install_cli(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="pyod-install-skill",
         description=(
-            "Install a pyod skill into Claude Code's skill directory. "
+            "Install a pyod skill into an agent's skill directory "
+            "(default: ~/.claude/skills/ for Claude Code). "
             "Prefer `pyod install skill` in v3.1.0+; this command is kept "
             "as a backward-compat alias."
         ),
@@ -219,7 +223,8 @@ def install_cli(argv: list[str] | None = None) -> int:
         "--project",
         action="store_true",
         help=(
-            "Install into ./skills/ in the current working directory "
+            "Install into ./.claude/skills/ (Claude Code) and "
+            "./.agents/skills/ (Codex) in the current working directory "
             "instead of ~/.claude/skills/. Use this to enable the skill "
             "only for the project you are currently in."
         ),

@@ -43,8 +43,9 @@ def compute_quality(
 ) -> QualityDict:
     """Compute three diagnostic quality metrics for a detection run.
 
-    Each metric diagnoses one independent failure mode and drives
-    one branch of `ADEngine.iterate()`:
+    None of them, nor ``overall`` or ``verdict``, says whether the
+    flagged samples are real anomalies: samples are flagged in pure
+    noise too.
 
     - ``separation``: relative mean score gap between the samples
       flagged by the run and the rest, computed from the run's OWN
@@ -54,14 +55,15 @@ def compute_quality(
       evidence. Treat it as descriptive, not as a label-free quality
       signal.
     - ``agreement``: pairwise Spearman rank correlation across base
-      detectors (cross-detector). Low value indicates detectors
-      disagree on which samples are anomalous.
+      detectors (cross-detector). Low value says only that the
+      detectors rank samples differently; high value does not show
+      that anomalies exist.
     - ``stability``: standardized score gap at the rank-k cutoff
       (local). Computed as
       ``(score[rank_k] - score[rank_k+1]) / scores.std()``, clipped
-      to ``[0, 1]``. Low value indicates many tied scores near the
-      threshold; the anomaly set is sensitive to the contamination
-      value, and ``adjust_contamination`` is the suggested action.
+      to ``[0, 1]``. Low value indicates that the scores just above
+      and below the threshold are close; the anomaly set is sensitive
+      to the contamination value, and ``adjust_contamination`` is the suggested action.
 
     The ``stability`` key was historically defined (and
     mis-implemented) as the Jaccard index of nested top-k slices,

@@ -308,9 +308,9 @@
     display: inline-block; padding: 2px 10px;
     border-radius: 6px; font-size: 11px; font-weight: 700;
   }
-  .verdict.high {
-    background: var(--green-bg); color: var(--green);
-    border: 1px solid #a7f3d0;
+  .verdict.medium {
+    background: var(--amber-light); color: var(--amber);
+    border: 1px solid #fcd34d;
   }
 
   .note {
@@ -509,10 +509,10 @@
             <div class="metric"><div class="val amber">62</div><div class="lbl">Flagged (8.1%)</div></div>
             <div class="metric"><div class="val green">0.96</div><div class="lbl">Separation</div></div>
             <div class="metric"><div class="val blue">0.59</div><div class="lbl">Agreement</div></div>
-            <div class="metric"><div class="val green">HIGH</div><div class="lbl">Quality (0.79)</div></div>
+            <div class="metric"><div class="val amber">MEDIUM</div><div class="lbl">Quality (0.52)</div></div>
           </div>
 
-          <strong>Top case #13</strong> &mdash; all 3 detectors agree; consensus score 0.997 (100th percentile). KNN was the strongest individually:
+          <strong>Top case #13</strong> &mdash; flagged by all 3 detectors; consensus score 0.997 (100th percentile). KNN was the strongest individually:
 
           <table class="score-table">
             <tr>
@@ -525,13 +525,13 @@
             </tr>
             <tr>
               <td class="det-name">IForest</td>
-              <td class="num above">0.15</td>
-              <td class="num pct">99.9th</td>
+              <td class="num above">0.08</td>
+              <td class="num pct">99.1st</td>
             </tr>
             <tr>
               <td class="det-name">LOF</td>
-              <td class="num above">3.41</td>
-              <td class="num pct">99.8th</td>
+              <td class="num above">2.60</td>
+              <td class="num pct">100th</td>
             </tr>
           </table>
 
@@ -556,12 +556,12 @@
           <span class="sp-pass">&check; #3</span> DL &times; tiny data: n=768 &lt; 1000 floor &rarr; skip AutoEncoder / VAE / DeepSVDD.<br>
           <span class="sp-pass">&check; #4</span> PyG not needed.<br>
           <span class="sp-pass">&check; #5</span> all 8 features numeric.<br>
-          <span class="sp-pass">&check; #6&ndash;10</span> all pass.
+          <span class="sp-pass">&check; #7&ndash;10</span> all pass (#6 is checked after the run).
         </div>
 
         <div class="sp-section">
           <div class="sp-title">Escalation triggers (11 checked)</div>
-          <span class="sp-fire">&#128680; T8 High-stakes domain</span>: user said "<b>medical screening</b>" &rarr; <b>FIRES</b>. Committing to dual-detector validation and a confidence caveat in the final report.<br>
+          <span class="sp-fire">&#128680; T8 High-stakes domain</span>: user said "<b>medical screening</b>" &rarr; <b>FIRES</b>. Committing to a second detector and a confidence caveat in the final report.<br>
           <span class="sp-skip">&#8855; T1&ndash;T7, T9&ndash;T11</span> &mdash; not applicable on this turn.
         </div>
 
@@ -573,10 +573,10 @@
 
         <div class="sp-section">
           <div class="sp-title">Post-run triggers (T3, T4, T10)</div>
-          <span class="sp-pass">&check; T3</span> agreement = <b>0.59</b> &gt; 0.4 floor.<br>
-          <span class="sp-pass">&check; T4</span> stability = <b>0.81</b> (cutoff stable); separation = <b>0.96</b> is descriptive only; overall quality is a diagnostic summary, not correctness evidence.<br>
-          <span class="sp-pass">&check; T10</span> not over-tight.<br>
-          <span class="sp-kv"><b>state.next_action['action']</b> = 'report_to_user'.</span>
+          <span class="sp-pass">&check; T3</span> agreement = <b>0.59</b>, not below 0.4.<br>
+          <span class="sp-fire">&#128680; T4</span> stability = <b>0.00</b> &rarr; <b>FIRES</b>: the flagged count depends on the contamination value. separation = <b>0.96</b> is descriptive only.<br>
+          <span class="sp-pass">&check; T10</span> agreement not above 0.9.<br>
+          <span class="sp-kv">No score says these are real anomalies. <b>state.next_action['action']</b> = 'review_candidates'.</span>
         </div>
       </aside>
     </div>
@@ -694,18 +694,18 @@
         </div>
         <div class="qbar">
           <span class="qlbl">Stability</span>
-          <div class="qtrack"><div class="qfill" style="width:81%; background: var(--purple);"></div></div>
-          <span class="qval" style="color: var(--purple);">0.81</span>
+          <div class="qtrack"><div class="qfill" style="width:0%; background: var(--purple);"></div></div>
+          <span class="qval" style="color: var(--purple);">0.00</span>
         </div>
 
         <hr class="sep">
 
         <div style="font-size: 13px; line-height: 1.7;">
           <strong>Dataset:</strong> Diabetes Screening (768 &times; 8)<br>
-          <strong>Detectors:</strong> KNN, IForest, LOF (3 / 3 converged)<br>
+          <strong>Detectors:</strong> KNN, IForest, LOF (3 / 3 ran)<br>
           <strong>Best detector:</strong> KNN (highest correlation with consensus)<br>
           <strong>Final flagged (consensus):</strong> 62 patients (8.1%)<br>
-          <strong>Diagnostics:</strong> <span class="verdict high">internally consistent; validate clinically</span>
+          <strong>Diagnostics:</strong> <span class="verdict medium">not confirmed; review each flagged patient</span>
         </div>
 
         <hr class="sep">
@@ -714,8 +714,8 @@
           <strong style="color: var(--amber);">&#9888; Assumptions &amp; caveats</strong><br>
           <span style="color: var(--text-secondary);">
           &bull; <b>Scale mismatch</b>: per-feature std ratio = 347&times;. LOF / KNN results may be biased toward the insulin axis. For a follow-up run, apply <code>RobustScaler</code> first.<br>
-          &bull; <b>Contamination</b>: default 0.1, observed 0.081 (<code>state.analysis['consensus_analysis']['anomaly_ratio']</code>). Close enough for unsupervised screening; adjust if you have domain knowledge.<br>
-          &bull; <b>High-stakes domain</b>: medical screening context triggered dual-detector validation (Pitfall 7 &rarr; always use &#8805; 2 detectors). All 3 detectors independently flagged the top cases.<br>
+          &bull; <b>Contamination</b>: default 0.1, observed 0.081 (<code>state.analysis['consensus_analysis']['anomaly_ratio']</code>). The cutoff is not sharp (stability 0.00), so the count of 62 depends on this setting; adjust if you have domain knowledge.<br>
+          &bull; <b>High-stakes domain</b>: medical screening context triggered a second detector (Pitfall 7 &rarr; always use &#8805; 2 detectors). All 3 flagged the top cases, which does not confirm them.<br>
           &bull; <b>Label availability</b>: user mentioned labels exist. For labelled data, dropping out of the <code>ADEngine</code> session and calling <code>XGBOD</code> (classic fit / predict, <code>pyod[xgboost]</code> extra) typically lifts AUC 10&ndash;20 points over unsupervised.
           </span>
         </div>

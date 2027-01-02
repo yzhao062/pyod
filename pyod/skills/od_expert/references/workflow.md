@@ -44,16 +44,15 @@ For modality-specific decision tables and worked snippets, see the per-modality 
    ├── Check escalation triggers 3, 4, 10
    └── If trigger fires → escalate or hedge in report
 6. Decide: state.next_action['action']
-   ├── 'report_to_user' → go to step 7
-   ├── 'iterate' → engine.iterate(state, suggested_feedback) → loop to step 5
+   ├── 'review_candidates' → read the top rows, then go to step 7
+   ├── 'iterate' → engine.iterate(state, {'action': ...}) → loop to step 4
    │              (check trigger 11 — deadlock after 2 iterations)
    └── 'confirm_with_user' → present state.next_action['suggestion']
-                             (only set for iterate/confirm branches)
 7. Report: engine.report(state)
    ├── Translate state.consensus['scores'] and state.consensus['labels']
    │      into user-facing language (see Result Interpretation below)
    ├── Always include "what I assumed and why" section
-   └── Cite the detectors used and their consensus quality
+   └── Cite the detectors used; report only rows you can explain
 ```
 
 ## Trigger phrasings
@@ -70,11 +69,11 @@ When a trigger fires, the agent pauses and asks the user. These phrasings are in
 
 ### Trigger 3: Detector disagreement post-run
 
-> "The top-3 detectors I ran ([A], [B], [C]) disagree on which points are anomalies (consensus = [X], where 1.0 is full agreement). I can iterate with a different set of detectors, or report what I have with a clear caveat. **Recommended: iterate** — say 'report' to skip iteration."
+> "The detectors I ran ([A], [B], [C]) rank rows differently (agreement [X]), which does not by itself show noise. I will compare each one's top rows and report what can be explained. **Recommended: compare.** Say 'iterate' to try other detectors first."
 
 ### Trigger 4: Cutoff instability
 
-> "Cutoff diagnostic fired: stability = [Y]. Many scores are tied near the threshold, so the flagged set is sensitive to the contamination value. This describes threshold sensitivity, not whether the labels are correct; the remedy is `engine.iterate(state, {'action': 'adjust_contamination', 'value': <rate>})`, or report with a threshold-sensitivity caveat. Note that `separation` is computed from the run's own predicted labels and is near-always high, so it is descriptive only and not a quality gate. If the detectors disagree (low `agreement`), handle Trigger 3 first, because adjusting the cutoff cannot fix a ranking the detectors do not agree on. I will iterate accordingly unless you say 'report'."
+> "Cutoff diagnostic fired: stability = [Y]. The scores just above and below the cutoff are close, so the flagged set is sensitive to the contamination value. This describes threshold sensitivity, not whether the labels are correct; the remedy is `engine.iterate(state, {'action': 'adjust_contamination', 'value': <rate>})`, or report with a threshold-sensitivity caveat. Note that `separation` is computed from the run's own predicted labels and is near-always high, so it is descriptive only and not a quality gate. If the detectors also disagree, compare their top rows first (Trigger 3), because a new cutoff does not choose between rankings. Do you know a better rate? Otherwise I keep this one and say in the report that the count depends on it."
 
 ### Trigger 5: Labels mentioned but not provided
 
@@ -90,7 +89,7 @@ When a trigger fires, the agent pauses and asks the user. These phrasings are in
 
 ### Trigger 8: High-stakes domain hint
 
-> "You mentioned [medical / fraud / security / safety]. For high-stakes domains, I'll always validate with a second detector and include a confidence caveat in the final report. Should I also flag any specific failure modes you care about?"
+> "You mentioned [medical / fraud / security / safety]. For high-stakes domains, I will run a second detector and include a confidence caveat in the final report. Should I also flag any specific failure modes you care about?"
 
 ### Trigger 9: Cross-modality ambiguity
 
@@ -98,17 +97,17 @@ When a trigger fires, the agent pauses and asks the user. These phrasings are in
 
 ### Trigger 10: Result feels too confident
 
-> "The detectors all agree on the same [X]% of points with very high consensus (> 90%). That can mean a real signal — or that the dataset has trivial separation that doesn't reflect production reality. Can you sanity check the top 5 flagged points to confirm they're actually anomalous in your domain?"
+> "The detectors agree closely (agreement [X]). Pure noise can do that too, so it confirms nothing. Here is what is odd about the top 5 flagged rows: [...]. Do these matter in your domain?"
 
 ### Trigger 11: Iteration loop deadlock
 
-> "I have iterated twice without improving agreement or cutoff stability. I can keep going with a fresh detector mix, or settle on what we have and report with the remaining caveats. Recommended: report. Say 'iterate' to keep going."
+> "I have iterated twice and the top rows are no easier to explain. I can try a fresh detector mix, or report what can be explained, which may be nothing. Recommended: report. Say 'iterate' to keep going."
 
 ## The cardio canonical worked example
 
 This is the canonical end-to-end example. Use it as the template for any tabular investigation.
 
-The numeric values in this example are taken from `examples/agentic_demo.html` (the checked-in interactive demo). Re-verify against that file if the demo has been regenerated since this was written.
+The numeric values in this example come from running the code below with the seed shown. Run it again if the detectors change.
 
 ### Setup
 
@@ -165,16 +164,16 @@ state = engine.analyze(state)
 
 Agent inspects `state.quality`:
 
-- `state.quality['agreement']`: 0.68 ✓ (no Trigger 3 — above the 0.4 floor)
-- `state.quality['stability']`: 0.X ✓ (no Trigger 4)
-- `state.quality['overall']`: 0.83 (`state.quality['verdict']` = 'high')
+- `state.quality['agreement']`: 0.68 (no Trigger 3)
+- `state.quality['stability']`: 0.006, so Trigger 4 fires: the flagged count depends on the contamination value
+- `state.quality['overall']`: 0.56 (`state.quality['verdict']` = 'medium')
 - `state.analysis['best_detector']`: IForest (highest Spearman correlation with consensus)
 
-No triggers fire. Move toward report.
+None of these says whether the rows are real anomalies. `state.next_action['action']` is `'review_candidates'`, so the agent reads the top rows before it reports.
 
 Agent reports to user:
 
-> "Detection complete. The three detectors converged 3/3 with agreement 0.68 and a clean cutoff (stability around 0.X on this synthetic example); this is label-free internal consistency, not a correctness guarantee. `IForest` had the highest correlation with the consensus. Found 172 cases flagged out of 1,831 at the default contamination rate of 0.1."
+> "172 of 1,831 recordings are flagged at the default contamination of 0.1. The scores just above and below the cutoff are close, so that count depends on the rate. Keep 0.1, or do you know a better one? Meanwhile I am reading the top rows."
 
 ### Turn 3: Report
 
@@ -186,9 +185,9 @@ Agent translates the report into user-facing language using the result interpret
 
 > "Here's what I found:
 >
-> - **172 of 1,831 recordings (9.4%) flagged as unusual.** The agent ran a consensus of 3 detectors (`IForest`, `ECOD`, `KNN`) using ADEngine's default contamination of 0.1. If that rate looks wrong for the clinical context, re-run via `engine.iterate(state, {"action": "adjust_contamination", "value": <rate>})`.
-> - **Top case**: row #1656 (analyzed via `IForest`, the detector with the highest Spearman correlation with the consensus). Drill into `state.analysis['consensus_analysis']['top_anomalies']` for the ranked index list, then call `engine.explain_findings(state.results[best_idx])` for per-feature z-scores.
-> - **Confidence**: label-free. Agreement across detectors is 0.68 and stability is around 0.X (cutoff-gap-based). For reference only (not seen by the agent during detection): validation against the cardio ground truth gave precision 49.4% (85/172) at recall 48.3% (85/176).
+> - **172 of 1,831 recordings (9.4%) flagged for review.** The agent ran a consensus of 3 detectors (`IForest`, `ECOD`, `KNN`) using ADEngine's default contamination of 0.1. If that rate looks wrong for the clinical context, re-run via `engine.iterate(state, {"action": "adjust_contamination", "value": <rate>})`.
+> - **Top case**: row #1656 (analyzed via `IForest`, the detector with the highest Spearman correlation with the consensus). What is odd: features 19, 8 and 6 sit 6.5, 5.6 and 4.4 standard deviations from their means (`engine.explain_findings`).
+> - **Confidence**: label-free; no score here says these recordings are abnormal, and the count depends on the 0.1 rate. For reference only (not seen by the agent during detection): validation against the cardio ground truth gave precision 49.4% (85/172) at recall 48.3% (85/176).
 >
 > **What I assumed**:
 > - Data is tabular and unlabeled
@@ -202,17 +201,17 @@ Agent translates the report into user-facing language using the result interpret
 
 When translating `state.consensus['scores']`, `state.consensus['labels']`, and `state.quality` into user-facing language:
 
-### High agreement → internally consistent report
+### Rows reviewed → report what can be explained
 
-Phrasing: "Found N anomalies. The detectors agreed well (agreement X). The result is internally consistent; confidence is still label-free, so validate the top cases against held-out labels or domain review."
+Phrasing: "N rows are flagged. In the top K, these stand out: [row, what is odd]. No label-free score confirms them." If nothing stands out: "Pure noise gets rows flagged too, so I would not call these anomalies."
 
-### Low agreement → hedged report or iterate
+### Detectors disagree → compare top rows
 
-Phrasing: "The detectors disagree (agreement X < 0.4), which can indicate an input with no shared structure (near-noise). Iterating with a different mix is recommended. If reporting now: confidence is low."
+Phrasing: "The detectors rank rows differently (agreement X). [A] puts [rows] first and [B] puts [rows] first. Which kind matters to you?"
 
 ### Fragile cutoff (low stability) → threshold-sensitivity note
 
-Phrasing: "The flagged set has a fragile cutoff (stability Y): many scores are tied near the threshold, so the exact count is sensitive to the contamination value. This describes threshold sensitivity, not correctness."
+Phrasing: "The flagged set has a fragile cutoff (stability Y): the scores just above and below the cutoff are close, so the exact count is sensitive to the contamination value. This describes threshold sensitivity, not correctness."
 
 ### Single strong detector (one detector clearly preferred by the plan)
 
@@ -229,7 +228,7 @@ Every report ends with a short transparency section. Format:
 ```markdown
 **What I assumed**:
 - Data type: <type> (auto-detected from <heuristic>)
-- Contamination: <value> (<source: estimated / domain-supplied / default>)
+- Contamination: <value> (<source: domain-supplied / default>)
 - Detectors: <list> (selected by <reason>)
 - Primary detector: <name> (chosen because <metric>)
 ```

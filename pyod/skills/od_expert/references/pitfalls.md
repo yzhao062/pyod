@@ -76,7 +76,7 @@ Recent benchmarks show foundation-model time-series detectors (the published one
 
 ### A1. Reading consensus when only one detector ran (MEDIUM)
 
-`state.quality.agreement` is undefined for n=1 detectors. Mitigation: always run >= 2 detectors. If only one was requested, set agreement to None and skip Trigger 3.
+With one detector, `state.quality['agreement']` is a fixed 0.5 placeholder. Mitigation: run >= 2 detectors; otherwise ignore it and skip Trigger 3.
 
 ### A2. Stability low on small datasets (LOW false alarm)
 
@@ -84,11 +84,11 @@ On small n (< 200), stability is naturally low because the score distribution at
 
 ### A3. Separation interpretation depends on detector type (MEDIUM)
 
-Distance-based detectors (`LOF`, `KNN`) and density-based (`HBOS`, `COPOD`) produce score distributions with different shapes. Comparing separation across detector families is misleading. Mitigation: only compare separation within the same family, or use the rank-normalized consensus from `state.consensus['scores']`.
+Distance-based detectors (`LOF`, `KNN`) and density-based (`HBOS`, `COPOD`) produce score distributions with different shapes. Separation also comes from each run's own flagged rows. Mitigation: do not rank detectors by it; compare their top rows, or use the rank-normalized consensus from `state.consensus['scores']`.
 
 ### A4. Detector disagreement is the norm (MEDIUM)
 
-A 2026 KDnuggets case study ran 5 classic OD methods on the wine dataset and found they disagreed on 96% of flagged points. Detector disagreement is the rule, not the exception. Trust only points flagged by ≥ 3 of 5 detectors when reporting from a wide ensemble. ADEngine's consensus mechanism implements this.
+A 2026 KDnuggets case study ran 5 classic OD methods on the wine dataset and found they disagreed on 96% of flagged points. Detector disagreement is the rule, not the exception. ADEngine's majority vote keeps rows that most detectors flag. A vote does not show that they are anomalies, so read them first.
 
 <!-- Source: KDnuggets 2026-03 "5 outlier detection methods... disagreed on 96%" -->
 

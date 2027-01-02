@@ -18,7 +18,8 @@ Then pick the activation path that matches your agent stack:
 
     # 1. Claude Code / Codex — enables the od-expert skill
     pyod install skill             # Claude Code: installs to ~/.claude/skills/
-    pyod install skill --project   # Codex: installs to ./skills/ in the project
+    pyod install skill --project   # Claude Code and Codex: installs to ./.claude/skills/ and ./.agents/skills/
+    pyod install skill --target ~/.agents/skills   # Codex: installs for all projects
 
     # 2. Any MCP-compatible LLM — requires the optional mcp extra
     pip install pyod[mcp]
@@ -65,20 +66,26 @@ PyOD 3 supports three activation paths for AI agents. Pick the one that matches 
 
         pip install pyod
         pyod install skill                  # user-global → ~/.claude/skills/od-expert/
-        pyod install skill --project        # project-local → ./skills/od-expert/
+        pyod install skill --project        # project-local → ./.claude/skills/od-expert/ and ./.agents/skills/od-expert/
         pyod install skill --list           # list available packaged skills
         pyod install skill --target <path>  # custom destination
 
     After installing, run ``pyod info`` to confirm the skill is detected. The legacy ``pyod-install-skill`` command from v3.0.0 is kept as a backward-compat alias and shares a single code path with ``pyod install skill``.
 
 **Codex users**
-    Codex does not have a user-global skill directory like Claude Code. It reads shared skills from ``./skills/<skill-name>/`` in the project root, which is exactly the path ``pyod install skill --project`` writes to. From a project directory, run:
+    Codex reads project skills from ``./.agents/skills/<skill-name>/`` in the project root, which ``pyod install skill --project`` writes to, along with ``./.claude/skills/`` for Claude Code. From a project directory, run:
 
     .. code-block:: bash
 
         pyod install skill --project
 
-    Codex picks up ``od-expert`` in that project automatically. ``pyod info`` detects ``~/.codex/`` and reports Codex alongside Claude Code in its output.
+    For all projects, Codex reads ``~/.agents/skills``, which this command fills:
+
+    .. code-block:: bash
+
+        pyod install skill --target ~/.agents/skills
+
+    Codex picks up ``od-expert`` automatically. ``pyod info`` detects ``~/.codex/`` and reports Codex alongside Claude Code in its output.
 
 **MCP-compatible agents**
     The MCP server exposes PyOD tools to any MCP-compatible LLM (e.g., Claude Desktop via MCP, other agent frameworks). It requires the optional ``mcp`` extra:
@@ -88,7 +95,7 @@ PyOD 3 supports three activation paths for AI agents. Pick the one that matches 
         pip install pyod[mcp]
         pyod mcp serve              # alias for ``python -m pyod.mcp_server``
 
-    The server registers ten stateless tools: ``profile_data``, ``plan_detection``, ``build_detector``, ``list_detectors``, ``explain_detector``, ``compare_detectors``, ``get_benchmarks``, ``run_detection``, ``analyze_results``, and ``explain_findings``.
+    The server registers ten stateless tools: ``profile_data``, ``plan_detection``, ``build_detector``, ``list_detectors``, ``explain_detector``, ``compare_detectors``, ``get_benchmarks``, ``run_detection``, ``analyze_results``, and ``explain_findings``. From a CSV file they use every numeric column, so name a label or ID column in ``exclude_columns``.
 
     Claude Desktop connects through this path: it reads MCP servers and has no skill directory, so ``pyod install skill`` does not reach it.
 
@@ -122,8 +129,9 @@ Example output:
     ADEngine (Layer 2):    OK
     MCP extra:             OK (run: pyod mcp serve)
     od-expert skill:       INSTALLED (user-global) at /Users/you/.claude/skills/od-expert/SKILL.md
+                           Read by: Claude Code
 
-If the od-expert skill line reads ``NOT INSTALLED`` but Claude Code is detected, run ``pyod install skill``. If the MCP extra shows ``NOT INSTALLED`` and you want MCP access, run ``pip install pyod[mcp]``.
+If the od-expert skill line reads ``NOT INSTALLED`` but Claude Code is detected, run ``pyod install skill``. For Codex, run ``pyod install skill --project`` or ``pyod install skill --target ~/.agents/skills``. If the MCP extra shows ``NOT INSTALLED`` and you want MCP access, run ``pip install pyod[mcp]``.
 
 Required dependencies
 ---------------------
@@ -184,8 +192,8 @@ The extra names in the first column below are the only valid ones, and they are 
      - ``torch>=2.0``, ``torch_geometric>=2.0``
      - Graph detectors (DOMINANT, CoLA, and the rest)
    * - ``mcp``
-     - ``mcp>=1.0``
-     - MCP server for MCP-compatible agents
+     - ``mcp>=1.21.1``
+     - MCP server for MCP-compatible agents (Python 3.10 or higher)
    * - ``audio``
      - ``librosa>=0.10``, ``soundfile``
      - ``EmbeddingOD.for_audio()``; ``AudioAE`` also needs ``torch``

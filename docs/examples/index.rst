@@ -39,8 +39,9 @@ See :doc:`adengine`.
 .. code-block:: text
 
     User:  I have some cardiotocography data. Can you find abnormal cases?
-    Agent: Found 172 anomalies in 1831 recordings (9.4%) by consensus of 3
-           detectors (IForest, ECOD, KNN). Agreement is 0.68 (Spearman).
+    Agent: Flagged 172 of 1831 recordings (9.4%) by consensus of 3
+           detectors (IForest, ECOD, KNN). No score says they are abnormal,
+           so I am reading the top rows before reporting any.
            Top case is recording #1656 (IForest raw score 0.17, 100th pctile).
            Should I dig deeper or iterate?
     User:  Focus on the top 50 and cross-check against the clinical labels.

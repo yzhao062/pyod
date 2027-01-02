@@ -1006,8 +1006,9 @@ class ADEngine:
 
         return {
             'action': 'done',
-            'reason': 'Results look reasonable (%.1f%% anomaly rate). '
-                      'Review the top anomalies to validate.'
+            'reason': '%.1f%% of rows are flagged. Pure noise gets rows '
+                      'flagged too, so review the top rows before '
+                      'reporting them.'
                       % (ratio * 100),
         }
 
@@ -1425,21 +1426,27 @@ class ADEngine:
         # Next action based on quality
         if state.quality['overall'] >= 0.4:
             state.next_action = {
-                'action': 'report_to_user',
-                'reason': 'Results ready (quality=%s, %.2f).'
-                          % (state.quality['verdict'],
-                             state.quality['overall']),
+                'action': 'review_candidates',
+                'reason': 'The ranking is ready, but PyOD cannot tell whether '
+                          'these rows are real anomalies: pure noise gets '
+                          'rows flagged too and can score just as well on '
+                          'quality.',
                 'summary': state.analysis['summary'],
-                'confidence': state.quality['overall'],
+                'suggestion': "Look at the rows in state.analysis"
+                              "['consensus_analysis']['top_anomalies'], say "
+                              "what is unusual about each, and report only "
+                              "the ones that can be explained. Finding "
+                              "nothing unusual is a valid result.",
             }
         else:
             state.next_action = {
                 'action': 'iterate',
-                'reason': 'Low result quality (%.2f). Consider '
-                          'trying different detectors.'
+                'reason': 'Low quality score (%.2f). It does not say '
+                          'whether the ranking is wrong.'
                           % state.quality['overall'],
-                'suggestion': 'Exclude lowest-agreement detector '
-                              'and re-run.',
+                'suggestion': 'Compare the top rows of each detector, then '
+                              'keep the ranking that can be explained or '
+                              'try different detectors.',
             }
 
         state.history.append(_make_history_entry(

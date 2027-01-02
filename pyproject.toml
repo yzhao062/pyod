@@ -56,7 +56,7 @@ embedding = ["sentence-transformers>=5.0.0"]
 openai = ["openai>=1.0"]
 huggingface = ["transformers>=4.25.1", "torch>=2.0", "Pillow"]
 graph = ["torch>=2.0", "torch_geometric>=2.0"]
-mcp = ["mcp>=1.0"]
+mcp = ["mcp>=1.21.1"]
 audio = ["librosa>=0.10", "soundfile"]
 all = [
     "torch>=2.0",
@@ -69,7 +69,7 @@ all = [
     "transformers>=4.25.1",
     "torch_geometric>=2.0",
     "Pillow",
-    "mcp>=1.0",
+    "mcp>=1.21.1",
     "librosa>=0.10",
     "soundfile",
 ]
