@@ -102,22 +102,22 @@ state = engine.analyze(state)
 # (values are data-dependent; stability is cutoff-gap-based since v3.3)
 # best_detector: ECOD
 
-# No triggers fire. Proceed to report.
+# No triggers fire. Read top rows, then report.
 
 report = engine.report(state)
 ```
 
 ### What the agent reports
 
-> "Found 200 of 5,000 transactions (4%) flagged as suspicious. The three detectors I ran (`IForest`, `ECOD`, `KNN`) agreed well (consensus 0.71). `ECOD` performed best.
+> "Flagged 200 of 5,000 transactions (4%) for review. The three detectors I ran (`IForest`, `ECOD`, `KNN`) had agreement 0.71; `ECOD` was closest to consensus.
 >
 > Top-5 most suspicious: rows [42, 77, 153, 891, 1240]. The dominant features driving their flagging were transaction amount (4 of 5) and time-of-day (3 of 5).
 >
-> Confidence: label-free. The detectors agreed (agreement 0.71), so the result is internally consistent, but I recommend manually checking the top-5 against your fraud database to confirm.
+> Confidence: label-free. No score here says these are fraud, and pure noise gets rows flagged too. Check the top-5 against your fraud database.
 >
 > **What I assumed**:
 > - Tabular, unlabeled
-> - Contamination ~4% (estimated from the data)
+> - Contamination: 0.1 (ADEngine default); 4% is the share flagged
 > - Detectors: `IForest`, `ECOD`, `KNN` — the top-3 returned by the current planner for mid-size tabular data
 > - Best detector: `ECOD`"
 

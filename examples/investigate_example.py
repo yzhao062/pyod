@@ -3,7 +3,7 @@
 
 ADEngine profiles your data, selects the best detectors based on
 benchmark evidence, runs them, computes consensus scores, and
-assesses result quality, all in one call.
+reports descriptive diagnostics, all in one call.
 
 This is the recommended approach when you do not know which
 detector to use. For manual detector selection, see
@@ -49,7 +49,7 @@ if __name__ == "__main__":
     print(state.analysis['summary'])
     print()
 
-    # Quality assessment
+    # Diagnostics: none says the flagged rows are real anomalies.
     q = state.quality
     print("=== Result Quality ===")
     print("  Verdict:             %s (%.2f)" % (q['verdict'], q['overall']))
@@ -67,7 +67,7 @@ if __name__ == "__main__":
     print()
 
     # Top anomalies (consensus ranking)
-    print("=== Top 5 Anomalies (consensus) ===")
+    print("=== Top 5 Candidates to Review (consensus) ===")
     for a in state.analysis['consensus_analysis']['top_anomalies'][:5]:
         true_label = y_true[a['index']]
         tag = "abnormal" if true_label == 1 else "normal"

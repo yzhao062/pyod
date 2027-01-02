@@ -241,3 +241,29 @@ jobs:
             || { echo "ERROR: canonical name not used in output"; exit 1; }
           test -f /tmp/pyod-cli-underscore-test/od-expert/SKILL.md
           echo "unified pyod CLI works end-to-end"
+
+  mcp-server:
+    name: MCP server over stdio (${{ matrix.mcp }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        # One cell per major version: FastMCP became MCPServer in mcp 2.
+        mcp: ["mcp<2", "mcp>=2"]
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+
+      - name: Start the server and call its tools from an MCP client
+        run: |
+          set -euo pipefail
+          python -m venv /tmp/pyod-mcp
+          /tmp/pyod-mcp/bin/python -m pip install --upgrade pip
+          /tmp/pyod-mcp/bin/python -m pip install ".[mcp]" "${{ matrix.mcp }}"
+          /tmp/pyod-mcp/bin/python -m pip show mcp
+          /tmp/pyod-mcp/bin/python scripts/check_mcp_stdio.py

@@ -95,17 +95,17 @@ state = engine.analyze(state)
 # (values are data-dependent; stability is cutoff-gap-based since v3.3)
 # state.analysis['best_detector']: SpectralResidual
 
-# No triggers fire. Proceed to report.
+# No triggers fire. Read the top intervals, then report.
 report = engine.report(state)
 ```
 
 ### What the agent reports
 
-> "Found 47 anomalous time intervals across 10,080 minutes (0.5%). The three detectors I ran (`KShape`, `LSTMAD`, `SpectralResidual`) agreed reasonably well (consensus 0.62). `SpectralResidual` performed best.
+> "Flagged 47 time intervals across 10,080 minutes (0.5%) for review. The three detectors I ran (`KShape`, `LSTMAD`, `SpectralResidual`) had agreement 0.62; `SpectralResidual` was closest to their consensus.
 >
 > Top-5 most anomalous intervals: minutes [842, 1503, 4221, 5917, 8330]. The dominant pattern in 4 of 5 was a sharp temperature spike followed by a slow recovery — characteristic of a sensor glitch or cooling failure.
 >
-> Confidence: label-free. Agreement is 0.62 (above the 0.4 floor), so the detectors are consistent; stability is around 0.X (cutoff-gap-based, a threshold-sensitivity signal), and `separation` (0.31) is descriptive only. Validate the top intervals against domain knowledge or held-out labels.
+> Confidence: label-free. No score here says these intervals are faults; stability (around 0.X) only signals threshold sensitivity, and `separation` (0.31) is descriptive only. Validate the top intervals against domain knowledge or held-out labels.
 >
 > **What I assumed**:
 > - Time series, univariate, regular sampling (passed `data_type='time_series'` explicitly)

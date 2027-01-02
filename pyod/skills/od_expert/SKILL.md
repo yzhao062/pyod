@@ -34,7 +34,7 @@ state = engine.iterate(state, fb)    # iterate based on feedback
 report = engine.report(state)        # final report
 ```
 
-`state.next_action` after each call tells you what to do next: `report_to_user`, `iterate`, or `confirm_with_user`.
+`state.next_action` after each call tells you what to do next: `review_candidates`, `iterate`, or `confirm_with_user`.
 
 For knowledge-only queries (no execution), the legacy methods `engine.profile_data`, `engine.list_detectors`, `engine.explain_detector`, `engine.compare_detectors`, `engine.get_benchmarks` all still work.
 
@@ -75,7 +75,7 @@ These are pitfalls that silently produce wrong results if ignored. The agent mus
 3. **Deep learning detector on tiny data.** Do not run `AutoEncoder`, `VAE`, `DeepSVDD`, or `AnoGAN` on datasets with fewer than 1000 rows. They overfit immediately. Trigger 6 (escalation) catches this; recommend `ECOD` / `IForest` / `HBOS` instead.
 4. **Graph detector without PyG installed.** `DOMINANT`, `CoLA`, `CONAD`, `AnomalyDAE`, `GUIDE`, `Radar`, `ANOMALOUS` require `pyod[graph]`. Check with `importlib.util.find_spec("torch_geometric")` before recommending. Trigger 7 catches this.
 5. **Mixing categorical and numerical without encoding.** PyOD detectors expect numeric input. Categorical columns must be one-hot or label encoded first. `engine.profile_data` will fail or produce nonsense if string columns are present.
-6. **Ignoring low cross-detector agreement.** `state.quality.agreement` near 0 means the detectors disagree on what to flag, i.e., the input likely has no usable structure (near-noise). Do NOT report "found anomalies" with high confidence in that case. Note that `state.quality.separation` is computed from the run's own predicted labels and is near-always high, so it does not indicate trustworthiness; agreement is the diagnostic that actually catches noise. Trigger 3 catches this.
+6. **Reporting flagged rows unread.** No number in `state.quality` says whether they are real anomalies, and rows are flagged in pure noise too. Open the top rows, state what is odd about each, report only what can be explained, and say so when nothing stands out.
 7. **Single-detector runs.** Prefer the top-3 from `engine.plan` with consensus for robustness against a single detector's blind spots. Consensus is about as accurate as the single best pick on benchmarks, not reliably better, so reporting one strong detector is acceptable when the plan's top pick is clearly best or the user requested a specific detector via the `detectors=` argument.
 8. **Time series treated as tabular.** If the data has a timestamp column AND row order matters, it is time series, not tabular. Tabular detectors will report most boundary points as anomalies. Trigger 1 catches modality ambiguity.
 9. **Reporting raw scores instead of percentiles or labels.** Raw `decision_function` scores are not interpretable across detectors. Always report `decision_scores_` ranks, percentiles, or `labels_` (binary). The result interpretation patterns in `references/workflow.md` show the right phrasings.
@@ -87,17 +87,17 @@ Run autonomously by default. Pause and ask the user **only** when one of these t
 
 1. **Modality ambiguity** — data has timestamps but also feature columns
 2. **Contamination uncertainty** — heuristic range > 5x (e.g., 1%-25%)
-3. **Detector disagreement** — `state.quality.agreement < 0.4` after running
-4. **Cutoff instability**: `state.quality.stability < 0.5` (many tied scores near the threshold; the flagged set is contamination-sensitive, not a sign the labels are wrong). `separation` is descriptive only; use low `state.quality.agreement` (Trigger 3) as the label-free near-noise signal
+3. **Detector disagreement**: `state.quality['agreement'] < 0.4`. The detectors only rank rows differently, so look at each one's top rows before choosing
+4. **Cutoff instability**: `state.quality['stability'] < 0.5` (the scores just above and below the cutoff are close, so the flagged set is contamination-sensitive). `separation` is descriptive only
 5. **Labels mentioned but not provided** — user said "I have known fraud cases" but did not pass labels
 6. **Heavy detector + small data** — DL detector requested, n < 1000
 7. **Missing optional extra** — graph requested but `pyod[graph]` not installed
 8. **High-stakes domain hint** — medical, fraud, security, safety mentioned
 9. **Cross-modality ambiguity** — mixed tabular + text columns
-10. **Result feels too confident** — > 90% detector agreement (suspiciously clean)
+10. **Result feels too confident**: `state.quality['agreement'] > 0.9` confirms nothing (pure noise can reach it); open the top rows before claiming a finding
 11. **Iteration loop deadlock** — 2 rounds of `engine.iterate` with no improvement
 
-If none of these triggers fire, proceed to `engine.report` without asking.
+If none of these triggers fire, review the top rows (pitfall 6), then report without asking.
 
 ## References for depth
 
@@ -116,7 +116,7 @@ When you report a result, include a short "what I assumed and why" section. The 
 
     **What I assumed**:
     - Data type: <type> (auto-detected from <heuristic>)
-    - Contamination: <value> (<source: estimated / domain-supplied / default>)
+    - Contamination: <value> (<source: domain-supplied / default>)
     - Detectors: <list> (selected by <reason>)
     - Primary detector: <name> (chosen because <metric>)
 

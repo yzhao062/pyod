@@ -16,34 +16,41 @@ directly in Python: ``from pyod.utils.ad_engine import ADEngine``.
 
 from __future__ import annotations
 
+import csv
 import importlib.util
 import json
 import keyword
 import os
 import sys
+from collections import Counter
+from typing import Optional
+
+_mcp_import_errors = []
 
 
 def _check_mcp():
-    """Probe whether the optional `mcp` package is importable.
+    """Import the server class of the optional `mcp` package.
 
-    Returns the FastMCP class if available, else None. Does NOT call
-    sys.exit — callers decide how to handle the missing-dep case.
+    Returns ``MCPServer`` (mcp 2.x) or ``FastMCP`` (mcp 1.x), else None.
+    Does NOT call sys.exit: callers decide how to handle that case. The
+    errors of a failed attempt are kept in ``_mcp_import_errors``.
 
-    Gotcha: ``importlib.util.find_spec("mcp.server.fastmcp")`` RAISES
-    ``ModuleNotFoundError`` when the parent ``mcp`` package is not
-    installed (it does not return None in that case). Probe the parent
-    first, then the submodule only if the parent exists.
+    The classes are imported rather than located: with mcp 2.4.1,
+    ``find_spec("mcp.server.fastmcp")`` returns a spec and the import
+    then raises ``ModuleNotFoundError``.
     """
-    if importlib.util.find_spec("mcp") is None:
-        return None
+    del _mcp_import_errors[:]
     try:
-        spec = importlib.util.find_spec("mcp.server.fastmcp")
-    except ModuleNotFoundError:
-        return None
-    if spec is None:
-        return None
-    from mcp.server.fastmcp import FastMCP
-    return FastMCP
+        from mcp.server import MCPServer
+        return MCPServer
+    except ImportError as e:
+        _mcp_import_errors.append(e)
+    try:
+        from mcp.server.fastmcp import FastMCP
+        return FastMCP
+    except ImportError as e:
+        _mcp_import_errors.append(e)
+    return None
 
 
 _engine = None
@@ -63,19 +70,43 @@ def _to_json(obj):
     return json.dumps(obj, indent=2, default=str)
 
 
-def profile_data(data_path: str, data_type: str = "auto") -> str:
+def profile_data(
+    data_path: str,
+    data_type: str = "auto",
+    exclude_columns: str = "",
+    csv_header: Optional[bool] = None
+) -> str:
     """Profile a dataset for anomaly detection.
 
     Loads data from path, detects data type and characteristics.
-    Returns a JSON profile for use with plan_detection().
+    Returns a JSON profile for use with plan_detection(). For a CSV,
+    its "csv" key lists the columns used, skipped and excluded.
 
     Args:
-        data_path: Path to data file (CSV, NPY, JSON).
-        data_type: Override. One of 'tabular', 'text', 'image', or 'auto'.
+        data_path: Path to data file (CSV, NPY, JSON). Every CSV column
+            that holds a number is used, the last one included. A label
+            or ID column must be named in exclude_columns, or it is used
+            as a feature.
+        data_type: Override. One of 'tabular', 'text', 'image', 'audio',
+            'time_series', or 'auto'.
+        exclude_columns: Comma-separated CSV column names or 0-based
+            positions to leave out. A name wins over a position. Pass
+            the same value to run_detection(): the plan does not keep it.
+        csv_header: Whether the first line of the CSV holds column names.
+            Set it when a call asks for it, or when "header_row" in the
+            result is wrong, as it is for years (2023,2024) as names.
+            Pass it to run_detection() as well.
     """
-    X = _load_data(data_path)
+    try:
+        X, columns = _load_table(data_path, exclude_columns, csv_header)
+    except (OSError, ValueError) as e:
+        return _to_json({"error": "Failed to load data",
+                         "details": str(e)})
     dt = None if data_type == "auto" else data_type
-    return _to_json(_get_engine().profile_data(X, data_type=dt))
+    profile = _get_engine().profile_data(X, data_type=dt)
+    if columns is not None:
+        profile['csv'] = columns
+    return _to_json(profile)
 
 
 def plan_detection(
@@ -213,6 +244,9 @@ def get_benchmarks(benchmark: str = "all") -> str:
     return _to_json(_get_engine().get_benchmarks(benchmark))
 
 
+_CSV_LISTS = ('columns_used', 'columns_skipped', 'columns_excluded')
+
+
 def _deserialize_result(result_json: str):
     """Parse a `run_detection` JSON result back into a dict.
 
@@ -230,6 +264,14 @@ def _deserialize_result(result_json: str):
     except (json.JSONDecodeError, TypeError):
         return None
     if not isinstance(result, dict):
+        return None
+    columns = result.get('csv')
+    if columns is not None and not (
+            isinstance(columns, dict)
+            and isinstance(columns.get('header_row'), bool)
+            and all(isinstance(columns.get(key), list)
+                    and all(isinstance(name, str) for name in columns[key])
+                    for key in _CSV_LISTS)):
         return None
     try:
         if ('scores_train' in result
@@ -256,7 +298,9 @@ def _deserialize_result(result_json: str):
 def run_detection(
     data_path: str,
     plan: str,
-    test_data_path: str = ""
+    test_data_path: str = "",
+    exclude_columns: str = "",
+    csv_header: Optional[bool] = None
 ) -> str:
     """Run anomaly detection with a given plan.
 
@@ -268,8 +312,20 @@ def run_detection(
 
     Args:
         data_path: Path to training data file (CSV, NPY, NPZ, JSON, MAT).
+            CSV columns are chosen as by profile_data: every column with
+            a number, the last one included. A label or ID column must be
+            named in exclude_columns, or it is used as a feature.
         plan: JSON string from plan_detection().
-        test_data_path: Optional path to held-out test data.
+        test_data_path: Optional path to held-out test data. From a CSV,
+            the columns of a CSV training file are taken, by name, and
+            its other columns, such as a label, are ignored. It needs a
+            header when the training file has one. Without headers, both
+            files need the same columns in the same order.
+        exclude_columns: Comma-separated CSV column names or 0-based
+            positions to leave out. A name wins over a position. Repeat
+            what was passed to profile_data().
+        csv_header: Whether the first line of the CSV holds column names.
+            Repeat what was passed to profile_data().
     """
     try:
         plan_dict = json.loads(plan)
@@ -278,14 +334,16 @@ def run_detection(
     if not isinstance(plan_dict, dict):
         return _to_json({"error": "plan must be a JSON object"})
     try:
-        X_train = _load_data(data_path)
+        X_train, columns = _load_table(data_path, exclude_columns,
+                                       csv_header)
     except (OSError, ValueError) as e:
         return _to_json({"error": "Failed to load training data",
                          "details": str(e)})
     X_test = None
     if test_data_path:
         try:
-            X_test = _load_data(test_data_path)
+            X_test = _load_table(test_data_path, csv_header=csv_header,
+                                 like=columns)[0]
         except (OSError, ValueError) as e:
             return _to_json({"error": "Failed to load test data",
                              "details": str(e)})
@@ -302,6 +360,8 @@ def run_detection(
         val = out.get(key)
         if val is not None and hasattr(val, 'tolist'):
             out[key] = val.tolist()
+    if columns is not None:
+        out['csv'] = columns
     return _to_json(out)
 
 
@@ -319,6 +379,7 @@ def analyze_results(
     Args:
         result: JSON string from run_detection().
         data_path: Optional path to training data for feature importance.
+            From a CSV, the columns that the run used are taken.
         top_k: Number of top anomalies to return.
     """
     parsed = _deserialize_result(result)
@@ -327,7 +388,7 @@ def analyze_results(
     X = None
     if data_path:
         try:
-            X = _load_data(data_path)
+            X = _load_table(data_path, like=parsed.get('csv'))[0]
         except (OSError, ValueError) as e:
             return _to_json({"error": "Failed to load data",
                              "details": str(e)})
@@ -359,6 +420,8 @@ def explain_findings(
             Empty means top-k.
         top_k: Number of top anomalies to explain when indices is empty.
         data_path: Optional path to data for feature-level explanations.
+            From a CSV, the columns that the run used are taken and the
+            features carry their column names.
     """
     parsed = _deserialize_result(result)
     if parsed is None:
@@ -371,16 +434,19 @@ def explain_findings(
         except ValueError as e:
             return _to_json({"error": "Invalid indices",
                              "details": str(e)})
-    X = None
+    X = feature_names = None
     if data_path:
         try:
-            X = _load_data(data_path)
+            X, columns = _load_table(data_path, like=parsed.get('csv'))
         except (OSError, ValueError) as e:
             return _to_json({"error": "Failed to load data",
                              "details": str(e)})
+        if columns is not None:
+            feature_names = columns['columns_used']
     try:
         explanations = _get_engine().explain_findings(
-            parsed, indices=idx_list, top_k=top_k, X=X)
+            parsed, indices=idx_list, top_k=top_k, X=X,
+            feature_names=feature_names)
     except Exception as e:
         return _to_json({"error": "Explanation failed",
                          "type": type(e).__name__,
@@ -399,14 +465,7 @@ def _load_data(path):
         data = np.load(path, allow_pickle=False)
         return data[data.files[0]]
     elif ext == '.csv':
-        # genfromtxt downloads a URL, but './http://...' is a file name.
-        # An absolute path stays as it is.
-        data = np.genfromtxt(os.path.join('.', path), delimiter=',',
-                             skip_header=1)
-        # Return features only (last column is label if present)
-        if data.ndim == 2 and data.shape[1] > 1:
-            return data[:, :-1]
-        return data
+        return _read_csv(path)[0]
     elif ext == '.json':
         with open(path, 'r') as f:
             return json.load(f)
@@ -420,6 +479,166 @@ def _load_data(path):
                 return data[key]
     else:
         raise ValueError("Unsupported file format: %s" % ext)
+
+
+def _load_table(path, exclude_columns="", csv_header=None, like=None):
+    """Load data, with the ``"csv"`` entry of the tool results.
+
+    The entry is None for other file types, where excluding columns is
+    an error.
+    """
+    if os.path.splitext(path)[1].lower() == '.csv':
+        return _read_csv(path, exclude_columns, csv_header, like)
+    if exclude_columns:
+        raise ValueError("exclude_columns works with CSV files only")
+    return _load_data(path), None
+
+
+def _number(field):
+    """The field as a float, or None when it is not a number."""
+    if '_' in field:  # float() takes 2024_01 for 202401
+        return None
+    try:
+        return float(field)
+    except ValueError:
+        return None
+
+
+def _has_header(first):
+    """Whether a first line holds column names, or None when unclear.
+
+    Names have no number among them, data has nothing else. A mix can be
+    either, and so can 0,1,2,..., which pandas writes for unnamed columns.
+    """
+    filled = [field for field in first if field]
+    numbers = [field for field in filled if _number(field) is not None]
+    if filled and not numbers:
+        return True
+    positions = [str(j) for j in range(len(filled))]
+    if filled and (len(numbers) < len(filled) or filled == positions):
+        return None
+    return False
+
+
+def _read_csv(path, exclude_columns="", csv_header=None, like=None):
+    """Read the numeric columns of a CSV file.
+
+    Every column with at least one number is used, and its other cells
+    are NaN. A blank name becomes "(column 0)" and a repeated one
+    "x (column 0)", with the 0-based position, so that neither can pass
+    for the name of another column in another file.
+
+    Parameters
+    ----------
+    path : str
+        Path to the file. A URL is not opened.
+    exclude_columns : str
+        Comma-separated column names or 0-based positions to leave out.
+    csv_header : bool or None
+        Whether the first line holds the column names. None infers it and
+        raises ValueError when it is unclear.
+    like : dict or None
+        The ``"csv"`` entry of an earlier read. The first line is read in
+        the same way, and the same columns are taken, by name.
+
+    Returns
+    -------
+    X : ndarray of shape (n_rows, n_used_columns)
+    columns : dict
+        The ``"csv"`` entry of the tool results.
+    """
+    import numpy as np
+
+    # Open as numpy.genfromtxt does: './http://...' is a file name and not
+    # a URL, and data.csv.gz is found for data.csv.
+    with np.lib.npyio.DataSource().open(
+            os.path.join('.', path), 'rt', encoding='utf-8-sig',
+            newline='') as f:
+        # strict: an unclosed quote is an error and does not swallow lines
+        reader = csv.reader(f, skipinitialspace=True, strict=True)
+        try:
+            lines = [(reader.line_num, row) for row in reader]
+        except csv.Error as e:
+            raise ValueError("Line %d of %s: %s" % (reader.line_num, path, e))
+    while lines and not lines[-1][1]:
+        lines.pop()
+    while lines and not lines[0][1]:
+        del lines[0]
+    n_columns = next((len(row) for _, row in lines if row), 0)
+    rows = []
+    for number, row in lines:
+        if row in ([], ['']):
+            # A missing value in a file with one column, else a blank line
+            if n_columns == 1:
+                rows.append([''])
+            continue
+        if len(row) != n_columns:
+            raise ValueError("Line %d of %s has %d fields, expected %d"
+                             % (number, path, len(row), n_columns))
+        rows.append(row)
+
+    first = [field.strip() for field in rows[0]] if rows else []
+    header_row = csv_header if like is None else like['header_row']
+    if header_row is None:
+        header_row = _has_header(first)
+        if header_row is None:
+            raise ValueError(
+                "The first line of %s can be a header or data. Set "
+                "csv_header to true or false." % path)
+    if len(rows) <= header_row:
+        raise ValueError("No data rows in %s" % path)
+    names = [str(j) for j in range(n_columns)]
+    if header_row:
+        del rows[0]
+        counts = Counter(first)
+        names = [name if name and counts[name] == 1
+                 else ("%s (column %d)" % (name, j)).lstrip()
+                 for j, name in enumerate(first)]
+    values = np.array([[_number(field) for field in row] for row in rows],
+                      dtype=float)
+    numeric = [j for j in range(n_columns)
+               if not np.isnan(values[:, j]).all()]
+
+    excluded = set()
+    if like is None:
+        for entry in exclude_columns.split(','):
+            entry = entry.strip()
+            if not entry:
+                continue
+            if entry in names:
+                excluded.add(names.index(entry))
+            elif entry.isdecimal() and int(entry) < n_columns:
+                excluded.add(int(entry))
+            else:
+                raise ValueError(
+                    "Unknown column %r in exclude_columns. Available "
+                    "columns: %s" % (entry, ", ".join(names)))
+        used = [j for j in numeric if j not in excluded]
+        if not used:
+            raise ValueError("No numeric column to use in %s" % path)
+    else:
+        earlier = {name for key in _CSV_LISTS for name in like[key]}
+        if not header_row and len(earlier) != n_columns:
+            raise ValueError(
+                "%s has %d columns and no header, expected %d. Keep the "
+                "excluded columns or add a header to both files."
+                % (path, n_columns, len(earlier)))
+        available = {names[j]: j for j in numeric}
+        missing = [name for name in like['columns_used']
+                   if name not in available]
+        if missing:
+            raise ValueError("%s lacks these numeric columns: %s"
+                             % (path, ", ".join(missing)))
+        used = [available[name] for name in like['columns_used']]
+
+    columns = {
+        "header_row": header_row,
+        "columns_used": [names[j] for j in used],
+        "columns_skipped": [names[j] for j in range(n_columns)
+                            if j not in numeric],
+        "columns_excluded": [names[j] for j in sorted(excluded)],
+    }
+    return values[:, used], columns
 
 
 _TOOL_FUNCTIONS = (
@@ -439,20 +658,24 @@ _TOOL_FUNCTIONS = (
 def main() -> int:
     """Entry point for `python -m pyod.mcp_server` and `pyod mcp serve`.
 
-    Creates the FastMCP instance, registers every tool function, and
-    blocks on mcp.run(). If the `mcp` extra is not installed, print
-    an install hint to stderr and return exit code 1.
+    Creates the server instance, registers every tool function, and
+    blocks on mcp.run(). If the `mcp` extra is not installed or cannot
+    be imported, print the reason to stderr and return exit code 1.
     """
-    FastMCP = _check_mcp()
-    if FastMCP is None:
-        print(
-            "PyOD MCP server requires the 'mcp' package. "
-            "Install with: pip install pyod[mcp]",
-            file=sys.stderr,
-        )
+    server_class = _check_mcp()
+    if server_class is None:
+        if importlib.util.find_spec("mcp") is None:
+            message = ("PyOD MCP server requires the 'mcp' package. "
+                       "Install with: pip install pyod[mcp]")
+        else:
+            message = ("PyOD MCP server cannot use the installed 'mcp' "
+                       "package. Try: pip install -U mcp")
+            for error in _mcp_import_errors:
+                message += "\n  %s: %s" % (type(error).__name__, error)
+        print(message, file=sys.stderr)
         return 1
 
-    mcp = FastMCP("pyod")
+    mcp = server_class("pyod")
     for fn in _TOOL_FUNCTIONS:
         mcp.tool()(fn)
 

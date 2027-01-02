@@ -7,6 +7,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 
 def test_pyod_cli_help():
     """Running `pyod --help` lists the three subcommands."""
@@ -119,20 +121,38 @@ def _isolated_home_env(home: Path) -> dict:
     return env
 
 
+def _fake_skill(skills_dir: Path) -> Path:
+    """Put a minimal od-expert SKILL.md under `skills_dir` and return it."""
+    path = skills_dir / "od-expert" / "SKILL.md"
+    path.parent.mkdir(parents=True)
+    path.write_text("---\nname: od-expert\n---\n")
+    return path
+
+
+def _run_info(home: Path, cwd: Path) -> str:
+    """Run `pyod info` with a fake HOME and no `claude` executable."""
+    result = subprocess.run(
+        _isolated_info_command(),
+        capture_output=True, text=True,
+        cwd=str(cwd),
+        env=_isolated_home_env(home),
+    )
+    assert result.returncode == 0, f"stderr={result.stderr}"
+    return result.stdout
+
+
 def test_pyod_info_project_local_only(tmp_path):
     """`pyod info` distinguishes project-local-only from user-global install.
 
     Regression test for the expanded skill-install-state rendering in
     `_cmd_info`. Sets up:
-      - a fake project-local install at `tmp_path/skills/od-expert/SKILL.md`
+      - a fake project-local install under `tmp_path/.agents/skills/`
       - a clean HOME (no ~/.claude/ or ~/.codex/ under it)
     then runs `pyod info` with `cwd=tmp_path` and asserts the output
     reports the project-local install without claiming a user-global
     install or detecting any agent stack.
     """
-    project_skill = tmp_path / "skills" / "od-expert"
-    project_skill.mkdir(parents=True)
-    (project_skill / "SKILL.md").write_text("---\nname: od-expert\n---\n")
+    _fake_skill(tmp_path / ".agents" / "skills")
 
     fake_home = tmp_path / "fake_home"
     fake_home.mkdir()
@@ -146,7 +166,9 @@ def test_pyod_info_project_local_only(tmp_path):
     assert result.returncode == 0, f"stderr={result.stderr}"
     assert "INSTALLED (project)" in result.stdout
     assert "INSTALLED (user-global)" not in result.stdout
-    # No agent dirs in fake_home → no "Active for" or "Detected agents" line
+    # No agent dirs in fake_home: no "Detected agents" line, and "Read by"
+    # follows the folder that holds the skill
+    assert "Read by: Codex\n" in result.stdout
     assert "Detected agents:" not in result.stdout
 
 
@@ -161,7 +183,7 @@ def test_pyod_info_codex_detected_no_skill(tmp_path):
     fake_home = tmp_path / "fake_home"
     (fake_home / ".codex").mkdir(parents=True)
 
-    # cwd is a pristine directory with no ./skills/od-expert/ install
+    # cwd is a pristine directory with no project install
     work = tmp_path / "work"
     work.mkdir()
 
@@ -246,7 +268,7 @@ def test_pyod_info_user_global_claude_plus_codex_detected(tmp_path):
     """User-global Claude install + Codex detected + no project install.
 
     The subtle branch flagged in Round 2 review. Claude's user-global
-    skill does not help Codex, so the output must recommend `--project`
+    skill does not help Codex, so the output must recommend an install
     for Codex even though Claude Code is already satisfied.
     """
     fake_home = tmp_path / "fake_home"
@@ -269,9 +291,10 @@ def test_pyod_info_user_global_claude_plus_codex_detected(tmp_path):
     )
     assert result.returncode == 0, f"stderr={result.stderr}"
     assert "INSTALLED (user-global)" in result.stdout
-    # Must explicitly flag the Codex gap and the --project remedy.
-    assert "Codex detected but does not read the user-global path" in result.stdout
+    # Must explicitly flag the Codex gap and both remedies.
+    assert "Codex detected but does not read the path(s) above" in result.stdout
     assert "`pyod install skill --project`" in result.stdout
+    assert "`pyod install skill --target ~/.agents/skills`" in result.stdout
 
 
 def test_install_skill_project_message_is_agent_neutral(tmp_path):
@@ -297,7 +320,7 @@ def test_install_skill_project_message_is_agent_neutral(tmp_path):
         env=_isolated_home_env(fake_home),
     )
     assert result.returncode == 0, f"stderr={result.stderr}"
-    assert (work / "skills" / "od-expert" / "SKILL.md").is_file()
+    assert (work / ".agents" / "skills" / "od-expert" / "SKILL.md").is_file()
     # The Claude-only restart hint must NOT appear for project-local installs.
     assert "Restart your Claude Code session" not in result.stdout
     assert "Claude Code will auto-activate" not in result.stdout
@@ -466,3 +489,141 @@ def test_pyod_install_skill_copies_references_tree(tmp_path):
     assert (references_dir / "workflow.md").is_file(), (
         "workflow.md not copied — installer is not tree-aware"
     )
+
+
+@pytest.mark.parametrize("entry", [
+    ["-m", "pyod.cli", "install", "skill"],
+    ["-c", "from pyod.skills import install_cli; "
+           "raise SystemExit(install_cli())"],
+], ids=["unified", "legacy"])
+def test_install_skill_project_writes_both_agent_folders(tmp_path, entry):
+    """`--project` installs where Claude Code and Codex each look."""
+    home = tmp_path / "fake_home"
+    home.mkdir()
+    work = tmp_path / "work"
+    work.mkdir()
+
+    result = subprocess.run(
+        [sys.executable, *entry, "--project"],
+        capture_output=True, text=True,
+        cwd=str(work),
+        env=_isolated_home_env(home),
+    )
+    assert result.returncode == 0, f"stderr={result.stderr}"
+
+    dests = [work / folder / "skills" / "od-expert"
+             for folder in (".claude", ".agents")]
+    for dest in dests:
+        assert (dest / "SKILL.md").is_file()
+        assert (dest / "references" / "workflow.md").is_file()
+    printed = [line for line in result.stdout.splitlines()
+               if line.startswith("Installed od-expert skill to: ")]
+    assert printed == [
+        f"Installed od-expert skill to: {dest / 'SKILL.md'}" for dest in dests]
+    assert not (work / "skills").exists()
+    assert not (home / ".claude").exists()
+    assert not (home / ".agents").exists()
+
+
+@pytest.mark.parametrize("scope", ["user-global", "project"])
+@pytest.mark.parametrize("served", [
+    ["Claude Code"], ["Codex"], ["Claude Code", "Codex"],
+], ids=["claude-only", "codex-only", "both"])
+def test_pyod_info_skill_state_per_agent(tmp_path, scope, served):
+    """Each agent is served by its own folder only, and the advice follows.
+
+    Both agents are detected in every case.
+    """
+    home = tmp_path / "fake_home"
+    (home / ".codex").mkdir(parents=True)
+    (home / ".claude.json").touch()
+    work = tmp_path / "work"
+    work.mkdir()
+    root = home if scope == "user-global" else work
+    folders = {"Claude Code": ".claude", "Codex": ".agents"}
+    paths = [_fake_skill(root / folders[agent] / "skills") for agent in served]
+
+    out = _run_info(home, work)
+
+    for path in paths:
+        assert f"INSTALLED {'(' + scope + ')':<13} at {path}\n" in out
+    assert out.count("SKILL.md\n") == len(served)
+    assert f"Read by: {', '.join(served)}\n" in out
+
+    advice = {
+        "Claude Code": [
+            "Claude Code (user-global): run `pyod install skill`\n",
+        ],
+        "Codex": [
+            "Codex (project-local):     run `pyod install skill --project` in the project directory\n",
+            "Codex (user-global):       "
+            "run `pyod install skill --target ~/.agents/skills`\n",
+        ],
+    }
+    install_all = {
+        "Claude Code": "pyod install skill",
+        "Codex": "pyod install skill --target ~/.agents/skills",
+    }
+    for agent in folders:
+        missing = agent not in served
+        for line in advice[agent]:
+            assert (line in out) is missing
+        gap = f"{agent} detected but does not read the path(s) above."
+        assert (gap in out) is missing
+        hint = f"For a user-global {agent} install, run `{install_all[agent]}`."
+        assert (hint in out) is (not missing and scope == "project")
+
+
+def test_pyod_info_ignores_old_project_skills_folder(tmp_path):
+    """Neither agent reads <project>/skills, so a copy there does not count."""
+    home = tmp_path / "fake_home"
+    (home / ".codex").mkdir(parents=True)
+    (home / ".claude.json").touch()
+    work = tmp_path / "work"
+    _fake_skill(work / "skills")
+
+    out = _run_info(home, work)
+
+    assert "od-expert skill:       NOT INSTALLED in" in out
+    assert "INSTALLED (project)" not in out
+
+
+def test_pyod_info_run_from_home_lists_each_file_once(tmp_path):
+    """From the home folder, a user-global install is not also a project one."""
+    home = tmp_path / "fake_home"
+    _fake_skill(home / ".agents" / "skills")
+
+    # The second spelling stands for a home folder behind a symbolic link
+    for spelling in (home, home / ".." / "fake_home"):
+        out = _run_info(spelling, home)
+        assert out.count("SKILL.md\n") == 1
+        assert "INSTALLED (user-global)" in out
+
+
+def test_pyod_info_mcp_line_follows_check_mcp(tmp_path):
+    """The MCP line reports what the server's own probe finds.
+
+    A separate find_spec probe said OK with mcp 2.x while the server could
+    not start.
+    """
+    for server_class, spec, expected in (
+            ("object", "object", "OK (run: pyod mcp serve)"),
+            ("None", "None", "NOT INSTALLED"),
+            ("None", "object", "INSTALLED, but it cannot be used")):
+        code = (
+            "from unittest.mock import patch\n"
+            "from pyod.cli import main\n"
+            "with patch('pyod.mcp_server._check_mcp', "
+            f"return_value={server_class}), "
+            "patch('pyod.cli.importlib.util.find_spec', "
+            f"return_value={spec}):\n"
+            "    raise SystemExit(main(['info']))\n"
+        )
+        result = subprocess.run(
+            [sys.executable, "-c", code],
+            capture_output=True, text=True,
+            cwd=str(tmp_path),
+            env=_isolated_home_env(tmp_path),
+        )
+        assert result.returncode == 0, f"stderr={result.stderr}"
+        assert f"MCP extra:             {expected}" in result.stdout

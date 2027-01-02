@@ -42,10 +42,10 @@ When a user asks about anomalies in their data, PyOD's ``od-expert`` skill auto-
 
 1. **Walks the master decision tree** -- timestamps, graph structure, text/image, or tabular? Load the matching ``references/<modality>.md``.
 2. **Walks the top-10 pitfall checklist** -- is any pitfall active for this data? Example: feature scale ratio > 100 triggers Pitfall 1 (unscaled features for distance-based detectors) and the agent recommends a pre-scaling step or flags it in the report.
-3. **Walks the 11 escalation triggers** -- does anything about the request call for a pause? Example: "medical screening" fires Trigger 8 (high-stakes domain) and the agent commits to dual-detector validation and a confidence caveat.
+3. **Walks the 11 escalation triggers** -- does anything about the request call for a pause? Example: "medical screening" fires Trigger 8 (high-stakes domain) and the agent commits to a second detector and a confidence caveat.
 4. **Selects detectors** -- calls ``engine.plan(state)`` to pick the top-3 from PyOD's 60-detector catalog based on benchmark evidence (ADBench, TSB-AD, BOND). The benchmark ranks seed the plan; the agent may override them from its own judgment or the user's constraints. Each plan entry in ``state.plans`` has ``detector_name``, ``confidence``, ``reason``, ``evidence``.
 5. **Runs in parallel** -- executes all selected detectors and builds a rank-normalized consensus in ``state.consensus``.
-6. **Re-walks a subset of triggers post-run** -- detector disagreement (T3), cutoff instability (T4), suspiciously clean results (T10). If any fire, the agent hedges the report or iterates.
+6. **Re-walks a subset of triggers post-run** -- detector disagreement (T3), cutoff instability (T4), very high agreement (T10). A trigger that fires leads to a caveat or another iteration. None of them says whether the flagged rows are real anomalies, so the agent also reads the top rows and reports only what it can explain.
 7. **Generates a report** -- Markdown or JSON, always including a "what I assumed and why" block that lists the contamination rate, the detectors used, the best detector, and any caveats the trigger/pitfall walk surfaced.
 
 The agent's decisions at each of these steps are visible in the interactive demo's dark "od-expert" panels.
@@ -59,7 +59,7 @@ PyOD 3 reaches agents through three paths. Pick whichever matches your stack:
 
 **Claude Code / Codex**
     The ``od-expert`` skill ships as package data inside the pyod wheel.
-    Two install modes are supported:
+    The install commands are:
 
     .. code-block:: bash
 
@@ -68,14 +68,19 @@ PyOD 3 reaches agents through three paths. Pick whichever matches your stack:
         # Claude Code: user-global install
         pyod install skill              # installs to ~/.claude/skills/od-expert/
 
-        # Codex: project-local install (Codex reads ./skills/, has no user-global dir)
-        pyod install skill --project    # installs to ./skills/od-expert/
+        # Claude Code and Codex: project-local install
+        pyod install skill --project    # installs to ./.claude/skills/od-expert/
+                                        # and ./.agents/skills/od-expert/
+
+        # Codex: user-global install (Codex reads ~/.agents/skills)
+        pyod install skill --target ~/.agents/skills
 
     After installing, run ``pyod info`` to confirm the skill is detected
-    and to see which agent stacks are present (``pyod info`` checks both
-    ``~/.claude/`` and ``~/.codex/`` and recommends the right install
-    command). The legacy ``pyod-install-skill`` command from v3.0.0 still
-    works as an alias for ``pyod install skill``.
+    and to see which agent stacks are present (``pyod info`` looks under
+    ``.claude/skills/`` and ``.agents/skills/``, in your home and the
+    current directory, and recommends the right install command). The
+    legacy ``pyod-install-skill`` command from v3.0.0 still works as an
+    alias for ``pyod install skill``.
 
 **MCP-compatible agents**
     Install the optional MCP extra, then launch the server:
@@ -112,8 +117,8 @@ Why this dataset? It exercises the skill's machinery: the feature scale ratio is
     [od-expert skill: pre-run decisions]
       Master tree     -> tabular (no timestamps, no graph, no text/image)
       Pitfall #1      -> FIRES: std ratio 347x, note as report caveat
-      Pitfalls #2-10  -> all pass
-      Trigger T8      -> FIRES: medical screening; dual-detector validation
+      Pitfalls #2-10  -> all pass (#6 is checked after the run)
+      Trigger T8      -> FIRES: medical screening; second detector
       Other triggers  -> not applicable
       Plan            -> KNN (0.85), IForest (0.85), LOF (0.80)
 
@@ -122,9 +127,10 @@ Why this dataset? It exercises the skill's machinery: the feature scale ratio is
            low-dim small datasets. Scale mismatch noted for
            the final report.
 
-           Results: 62 flagged (8.1%), agreement 0.59
-           (label-free; separation and the quality verdict
-           are descriptive only). Top case: patient #13.
+           Results: 62 flagged (8.1%), agreement 0.59. No
+           quality number says these are real anomalies, and
+           the count depends on contamination, so I am
+           reading the top rows. Top case: patient #13.
            KNN strongest individually.
 
 Behind the scenes:
@@ -147,9 +153,10 @@ Behind the scenes:
     # state.analysis['consensus_analysis']['anomaly_ratio']  == 0.081
     # state.quality['separation']              == 0.956
     # state.quality['agreement']               == 0.592
-    # state.quality['stability']               (cutoff-gap value, data-dependent)
-    # state.quality['overall']                 == 0.787
-    # state.quality['verdict']                 == 'high'
+    # state.quality['stability']               == 0.004
+    # state.quality['overall']                 == 0.517
+    # state.quality['verdict']                 == 'medium'
+    # state.next_action['action']              == 'review_candidates'
 
 **Turn 2.** User asks what is driving the flags:
 
@@ -244,7 +251,7 @@ Key ``state`` fields the agent reads:
 * ``state.consensus`` -- dict with ``scores``, ``labels``, ``n_detectors``, ``agreement``.
 * ``state.quality`` -- dict with ``separation``, ``agreement``, ``stability``, ``overall``, ``verdict``, ``explanation``.
 * ``state.analysis`` -- dict with ``consensus_analysis`` (containing ``n_anomalies``, ``anomaly_ratio``, ``top_anomalies``, etc.), ``best_detector``, ``best_detector_index``, ``per_detector_analysis``.
-* ``state.next_action`` -- dict with ``action`` in {``report_to_user``, ``iterate``, ``confirm_with_user``}, plus ``reason``, ``summary``, and sometimes ``suggestion`` / ``proposed_change``.
+* ``state.next_action`` -- dict with ``action`` in {``review_candidates``, ``iterate``, ``confirm_with_user``}, plus ``reason``, ``summary``, and sometimes ``suggestion`` / ``proposed_change``.
 
 Feedback to ``iterate(state, fb)`` can be structured (dict) or natural language (string):
 
@@ -279,7 +286,7 @@ With PyOD 3 and the v3.2.0 ``od-expert`` skill:
 3. Walks 11 adaptive escalation triggers to decide when to pause and ask vs. run autonomously.
 4. Selects detectors via benchmark-backed routing (ADBench, TSB-AD, BOND).
 5. Runs top-3 in parallel and builds rank-normalized consensus.
-6. Re-checks quality-related triggers post-run and hedges the report accordingly.
+6. Re-checks triggers post-run, reads the top rows, and reports only what it can explain.
 7. Always reports the assumptions and caveats, including the scale mismatch, contamination, and any triggered escalations.
 
 The agent follows an OD expert's workflow through the library, not despite it.
