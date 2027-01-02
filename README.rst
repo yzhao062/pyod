@@ -59,6 +59,8 @@ Python Outlier Detection (PyOD) 3
    :target: https://github.com/Minqi824/ADBench
    :alt: Benchmark
 
+**Co-winner of the 2026** `INFORMS Design Science Award <https://www.informs.org/Recognizing-Excellence/Community-Prizes/Information-Systems-Society/The-Design-Science-Award>`__, for the open-source anomaly detection ecosystem that includes PyOD, ECOD, and SUOD.
+
 
 -----
 
@@ -76,16 +78,6 @@ Full Lifecycle               From raw data to explained anomalies and next-step 
 Agentic                      ``od-expert`` turns natural-language requests into ADEngine workflows; MCP exposes structured tools for other agents
 Most Used                    65+ million downloads; benchmark-backed routing (ADBench, TSB-AD, BOND, NLP-ADBench)
 ===========================  ========================================================================================
-
-Core Team
-^^^^^^^^^
-
-.. image:: https://raw.githubusercontent.com/yzhao062/pyod/master/brand/team/core-team.png
-   :width: 900px
-   :alt: PyOD core team: Yue Zhao, Xiyang Hu, Zain Nasrullah, and Winston (Zheng) Li. Top contributors by commits: Yahya Almardeny, Akira Tamamori, Daniel Kulik, Michiel Bongaerts, Zhuo Xiao, Sihan Chen, Roel Bouman, Yuehan Qin, Adam Goodge, and Tiankai Yang.
-
-`Yue Zhao <https://viterbi-web.usc.edu/~yzhao010/>`__ (University of Southern California) started PyOD in 2017 and leads it with `Xiyang Hu <https://xiyanghu.github.io/>`__ (Arizona State University), co-author of ECOD, COPOD, SUOD, and ADBench. Zain Nasrullah and Winston (Zheng) Li co-authored PyOD 1 (JMLR 2019). The top contributors are ranked by commits, and the `About page <https://pyod.readthedocs.io/en/latest/about.html>`__ lists the full core development team.
-
 
 Install
 ^^^^^^^
@@ -809,6 +801,17 @@ More detailed instructions for running examples can be found in `examples direct
 
        visualize(clf_name, X_train, y_train, X_test, y_test, y_train_pred,
            y_test_pred, show_figure=True, save_figure=False)
+
+----
+
+Core Team
+^^^^^^^^^
+
+.. image:: https://raw.githubusercontent.com/yzhao062/pyod/master/brand/team/core-team.png
+   :width: 900px
+   :alt: PyOD core team: Yue Zhao, Xiyang Hu, Zain Nasrullah, and Winston (Zheng) Li. Top contributors by commits: Yahya Almardeny, Akira Tamamori, Daniel Kulik, Michiel Bongaerts, Zhuo Xiao, Sihan Chen, Roel Bouman, Yuehan Qin, Adam Goodge, and Tiankai Yang.
+
+`Yue Zhao <https://viterbi-web.usc.edu/~yzhao010/>`__ (University of Southern California) started PyOD in 2017 and leads it with `Xiyang Hu <https://xiyanghu.github.io/>`__ (Arizona State University), co-author of ECOD, COPOD, SUOD, and ADBench. Zain Nasrullah and Winston (Zheng) Li co-authored PyOD 1 (JMLR 2019). The top contributors are ranked by commits, and the `About page <https://pyod.readthedocs.io/en/latest/about.html>`__ lists the full core development team.
 
 ----
 
